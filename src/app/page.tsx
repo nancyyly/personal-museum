@@ -1,19 +1,18 @@
+import Museum from "@/features/museum/Museum";
+
 export default function Home() {
+  const enabled = Boolean(process.env.TRIPO_API_KEY && (process.env.STUDIO_ACCESS_CODE?.length ?? 0) >= 16);
   return (
-    <main className="mx-auto flex min-h-svh max-w-6xl flex-col justify-center px-6 py-12 sm:px-12">
-      <div className="flex items-center gap-3 border-t border-current pt-5 font-mono text-xs uppercase tracking-widest">
-        <span aria-hidden="true" className="size-3 rounded-full bg-[#be4b29]" />
-        Exhibition in preparation
-      </div>
-      <h1 className="mt-20 font-serif text-[clamp(3.5rem,10vw,8rem)] leading-none tracking-tight">
-        Personal Museum
-      </h1>
-      <p className="mt-6 mb-20 max-w-lg text-lg leading-relaxed">
-        A home for the objects you keep and the stories they hold.
-      </p>
-      <footer className="border-t border-current pt-5 font-mono text-xs">
-        Tripo AI Hackathon
-      </footer>
+    <main className="mx-auto max-w-7xl px-5 sm:px-10">
+      <header className="flex items-center justify-between border-b border-black/15 py-6">
+        <div className="flex items-center gap-3 font-serif text-2xl">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden>
+            <path d="M1 10 16 2l15 8v2H1zM4 14h4v12H4zm10 0h4v12h-4zm10 0h4v12h-4zM1 28h30v2H1z"/>
+          </svg>Personal Museum
+        </div>
+        <span className="label hidden sm:block">Tripo AI Hackathon</span>
+      </header>
+      <Museum enabled={enabled}/>
     </main>
   );
 }

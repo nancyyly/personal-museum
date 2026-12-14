@@ -17,3 +17,19 @@ An Object owns the model reference and story. A Placement references an Object a
 ## Boundaries
 
 Only a static landing page is in the foundation. P0 excludes social sharing, free placement, generated rooms and rewards. See [the roadmap](ROADMAP.md) for later priorities.
+
+## Studio milestone
+
+Before accounts are integrated, private testers use a shared studio code for paid submissions. The public preview uses a labeled procedural vase. Photo selection alone never submits a task. A confirmed task replaces the sample only when Tripo returns a model URL. The temporary download is separate from future library persistence.
+
+## Museum preview
+
+The warm wooden shelf has three rows of four slots. The visitor can rotate it within a small arc, zoom, or select an exhibit to read the story. Each object requires a name. Date, location, tags, story and gratitude are optional. The library retains off-shelf objects. A saved model can be downloaded without submitting a new task.
+
+The local preview stores binary models and metadata in IndexedDB, scoped to a browser profile and origin. It provides no account isolation or sync. Do not use it as the only copy of an asset.
+
+## Display and placement
+
+During collection, drag the preview or use rotation (0–360°), tilt (±45°) and size (50–130%) controls. Set as display angle locks the preview until edited. Saving the story stores the current settings. Adjust Display edits them later, independently of the original GLB. Removing an exhibit from the shelf preserves the last pose for its next placement. Existing exhibits default to upright at 100%.
+
+Edit Shelf uses two selections. Pick an occupied slot, then an empty slot to move or another occupied slot to swap. Save layout commits the draft, and Cancel discards it. No generation call is involved.
