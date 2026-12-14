@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+*.log
+.DS_Store
+.vercel/
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+credentials*.json
+.npmrc
