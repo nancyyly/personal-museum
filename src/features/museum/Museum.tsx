@@ -1,18 +1,38 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Studio, { PreviewBoundary } from "../studio/Studio";
 import { DisplayControls, DragAngle } from "./Display";
 import { move, remove, poseFor, updatePose, type Placement, type Pose, initial, place, storage, type Exhibit, type Museum as Collection } from "./store";
 import StoryForm from "./StoryForm";
+import { Gallery } from "./Gallery";
+import { curatedCollection, emptyCollection, refreshCuratedDetails, spaceKey, type SpaceId } from "./demo";
+import { SpacePicker } from "./SpacePicker";
 
-const Shelf = dynamic(()=>import("./Shelf"),{ssr:false});
 const Viewer = dynamic(()=>import("../studio/Viewer"),{ssr:false});
 type Tab = "Shelf" | "Object Library" | "Add an object";
 
+function subscribeToSpace(change: () => void) {
+  window.addEventListener("hashchange", change);
+  return () => window.removeEventListener("hashchange", change);
+}
+
+function selectedSpace() {
+  const hash = window.location.hash.slice(1);
+  return hash === "curated" || hash === "empty" || hash === "previous" ? hash : null;
+}
+
 export default function Museum({enabled}:{enabled:boolean}) {
-  const [museum,setMuseum] = useState(initial);
+  const space = useSyncExternalStore(subscribeToSpace, selectedSpace, () => null);
+  return space ? <Space key={space} id={space} enabled={enabled}/> : <SpacePicker/>;
+}
+
+function Space({id, enabled}: {id: SpaceId; enabled: boolean}) {
+  const seed = id === "curated" ? curatedCollection : id === "empty" ? emptyCollection : initial;
+  const key = spaceKey(id);
+  const taskKey = id === "previous" ? "museum.task" : `museum.task.${id}`;
+  const [museum,setMuseum] = useState(seed);
   const [tab,setTab] = useState<Tab>("Shelf");
   const [selected,select] = useState("");
   const [edit,setEdit] = useState(false);
@@ -28,32 +48,41 @@ export default function Museum({enabled}:{enabled:boolean}) {
   const full = museum.placements.length===12;
 
   const links = useRef<Record<string,string>>({});
+  const active = useRef(false);
+  const savingNow = useRef(false);
   function display(value:Collection) {
     const current=links.current;
     const next:Record<string,string>={};
     for (const obj of value.items) {
-      next[obj.id]=current[obj.id] ?? URL.createObjectURL(obj.model);
+      next[obj.id]=current[obj.id] ?? (typeof obj.model === "string" ? obj.model : URL.createObjectURL(obj.model));
       const key=obj.id+"-photo";
       if(obj.photo) next[key]=current[key] ?? URL.createObjectURL(obj.photo);
     }
-    for(const [key,url] of Object.entries(current)) if(!next[key]) URL.revokeObjectURL(url);
+    for(const [key,url] of Object.entries(current)) if(!next[key] && url.startsWith("blob:")) URL.revokeObjectURL(url);
     links.current=next;
     setUrls(next);
     setMuseum(value);
   }
   useEffect(()=>{
-    let active=true;
-    storage().then(value=>{
-      if(!active) return;
-      display(value);setReady(true);
-      if(sessionStorage.getItem("museum.task") && !value.items.length) setTab("Add an object");
-    }).catch(()=>setError("Cannot access browser storage. Allow site data and reload."));
+    let mounted=true;
+    active.current=true;
+    window.scrollTo({top:0});
+    storage(key, undefined, seed).then(value=>{
+      if(!mounted) return;
+      display(id === "curated" ? refreshCuratedDetails(value) : value);
+      setReady(true);
+    }).catch(()=>{
+      if(mounted) setError("Cannot access browser storage. Allow site data and reload.");
+    });
     return ()=>{
-      active=false;
-      Object.values(links.current).forEach(link=>URL.revokeObjectURL(link));
+      mounted=false;
+      active.current=false;
+      Object.values(links.current).forEach(link=>{
+        if(link.startsWith("blob:")) URL.revokeObjectURL(link);
+      });
       links.current={};
     };
-  },[]);
+  },[id, key, seed]);
 
   function navigate(to:Tab,id=""){
     setDraft(null);setLayout(null);setSource(null);
@@ -61,12 +90,20 @@ export default function Museum({enabled}:{enabled:boolean}) {
     window.scrollTo({top:0,behavior:"smooth"});
   }
   async function save(next:Collection,after?:()=>void){
-    if(saving || !ready) return;
+    if(savingNow.current || !ready) return false;
+    savingNow.current=true;
     setSaving(true);setError("");
     try {
-      await storage(next);display(next);after?.();
-    } catch {setError("Could not save. Check free space and browser storage permissions.");}
-    finally {setSaving(false);}
+      await storage(key, next);
+      if(active.current) {display(next);after?.();}
+      return true;
+    } catch {
+      if(active.current) setError("Could not save. Check free space and browser storage permissions.");
+      return false;
+    } finally {
+      savingNow.current=false;
+      if(active.current) setSaving(false);
+    }
   }
   function pick(slot:number) {
     if(!layout||saving) return;
@@ -78,23 +115,54 @@ export default function Museum({enabled}:{enabled:boolean}) {
     setSource(null);
   }
   function collect(obj:Exhibit,pose:Pose){
-    const next=place({...museum,items:[...museum.items,obj]},obj.id,pose);
+    const next=place({...museum,items:[...museum.items,{...obj,collectedAt:obj.collectedAt ?? new Date().toISOString()}]},obj.id,pose,id === "empty" ? 5 : 0);
     return save(next,()=>{
-      sessionStorage.removeItem("museum.task");
-      navigate(full?"Object Library":"Shelf");
-    });
+      sessionStorage.removeItem(taskKey);
+      if (full) navigate("Object Library");
+      else navigate("Shelf");
+    }).then(() => {});
   }
 
   return <>
-    <nav className="my-5 flex flex-wrap gap-2 text-sm">
-      {(["Shelf","Object Library","Add an object"] as const).map(t=>
-        <button key={t} disabled={!ready||saving} onClick={()=>navigate(t)} aria-pressed={tab===t}
-          className="rounded-full border border-black/15 px-4 py-2 aria-pressed:bg-[#25392f] aria-pressed:text-white">
-          {t==="Add an object"?"+ ":null}{t}
-        </button>)}
-      <span className="my-auto ml-auto text-xs">Saved in this browser only</span>
-    </nav>
-    {error && <p role="alert" className="p-4 text-red-800">{error}</p>}
+    {tab !== "Shelf" && <header className="museum-header space-header">
+      <div className="space-breadcrumb">
+        <a className="space-back" href="#"><span aria-hidden="true">←</span> My Museum</a>
+        <span className="space-divider" aria-hidden="true"/>
+        <h1><button onClick={() => navigate("Shelf")} disabled={saving}>{museum.title}</button></h1>
+      </div>
+      <nav aria-label="Space">
+        {(["Object Library", "Add an object"] as const).map(t =>
+          <button key={t} disabled={!ready || saving} onClick={() => navigate(t)}
+            aria-current={tab === t ? "page" : undefined}>
+            {t === "Add an object" ? "+ Add an object" : t}
+          </button>
+        )}
+      </nav>
+    </header>}
+    {error && <p role="alert" className="mx-auto max-w-7xl p-4 text-red-800">{error}</p>}
+    {tab === "Shelf" ? !ready && !error ? <p role="status" className="space-opening">Opening space…</p> :
+      <Gallery title={museum.title} ready={ready} saving={saving}
+      notes={museum.items} placements={layout ?? museum.placements}
+      urls={urls}
+      bookOrder={museum.bookOrder}
+      saveBookOrder={bookOrder => save({...museum, bookOrder})}
+      storedPoses={museum.storedPoses}
+      manage={objectId => navigate("Object Library", objectId)}
+      library={() => navigate("Object Library")}
+      add={() => navigate("Add an object")}
+      rename={id === "previous" ? () => {
+        const title = prompt("Museum name", museum.title)?.trim();
+        if (title) save({...museum, title: title.slice(0, 80)});
+      } : undefined}
+      editLayout={() => {select(""); setDraft(null); setLayout(museum.placements);}}
+      layoutEditing={!!layout}
+      saveLayout={() => layout && save({...museum, placements: layout}, () => {setLayout(null); setSource(null);})}
+      cancelLayout={() => {setLayout(null); setSource(null);}}
+      source={source} pick={pick}
+      commit={placement => save({...museum, placements: museum.placements.map(item =>
+        item.objectId === placement.objectId ? placement : item,
+      )})}
+    /> : <div className="museum-workspace">
     {!ready ? <p>Opening museum…</p> : item ? <>
       <button onClick={()=>navigate(tab)}>← Back to {tab}</button>
       <div className="my-6 grid gap-6 lg:grid-cols-2">
@@ -107,7 +175,7 @@ export default function Museum({enabled}:{enabled:boolean}) {
           <button className="primary" disabled={saving} onClick={()=>save(updatePose(museum,selected,draft),()=>setDraft(null))}>Save display</button>
           <button disabled={saving} onClick={()=>setDraft(null)}>Cancel</button>
         </div> : edit ? <StoryForm item={item} saving={saving} cancel={()=>setEdit(false)}
-          onSave={details=>save({...museum,items:museum.items.map(o=>o.id===selected?{...o,...details}:o)},()=>setEdit(false))}/> :
+          onSave={async details=>{await save({...museum,items:museum.items.map(o=>o.id===selected?{...o,...details}:o)},()=>setEdit(false));}}/> :
           <article className="space-y-5 rounded-3xl bg-[#fffdf7] p-7 wrap-anywhere">
             <p className="label">Museum object · {museum.items.indexOf(item)+1}</p>
             <h1 className="font-serif text-4xl">{item.name}</h1>
@@ -131,45 +199,26 @@ export default function Museum({enabled}:{enabled:boolean}) {
       </div>
     </> : tab==="Add an object" ? <>
       <h1 className="my-5 font-serif text-5xl">Object studio</h1>
-      <Studio enabled={enabled} collect={collect} saving={saving}/>
+      <Studio enabled={enabled} collect={collect} saving={saving} taskKey={taskKey}/>
     </> : <>
       <div className="my-6 flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="font-serif text-5xl wrap-anywhere">{tab==="Shelf"?museum.title:tab}</h1>
-        {tab==="Shelf" && <button className="text-sm underline" onClick={()=>{
-          const title=prompt("Museum name",museum.title)?.trim();
-          if(title) save({...museum,title:title.slice(0,80)});
-        }}>Rename museum</button>}
+        <h1 className="font-serif text-5xl">Object Library</h1>
+        <button className="text-sm underline" onClick={() => navigate("Shelf")}>View shelf</button>
       </div>
-      {tab==="Shelf" && <>
-        <div className="mb-4 flex flex-wrap items-center gap-4 text-sm">
-          {layout ? <>
-            <button className="rounded-full bg-[#25392f] px-5 py-2 text-white" disabled={saving}
-              onClick={()=>save({...museum,placements:layout},()=>{setLayout(null);setSource(null)})}>Save layout</button>
-            <button disabled={saving} onClick={()=>{setLayout(null);setSource(null)}}>Cancel</button>
-            <span role="status">{source===null?"Select an object or its slot number.":"Choose + to move, another object to swap, or ✓ to deselect."}</span>
-          </> : <button disabled={!museum.placements.length || saving} className="rounded-full border px-5 py-2 disabled:opacity-40"
-              onClick={()=>setLayout(museum.placements)}>Edit Shelf</button>}
-        </div>
-        <section className="aspect-[1.45] max-h-[620px] overflow-hidden rounded-3xl bg-[radial-gradient(ellipse_at_top,#fff9e9,#dec3a4)]">
-          <PreviewBoundary><Shelf source={source} pick={layout?pick:undefined} museum={layout?{...museum,placements:layout}:museum} urls={urls} open={id=>navigate("Shelf",id)}/></PreviewBoundary>
-        </section>
-        <p className="my-4 text-center text-sm">{museum.placements.length} / 12 on display · Drag to rotate · Scroll to zoom{!layout && " · Select an object to read its story"}</p>
-      </>}
+      <p className="mb-5 text-sm">Saved in this browser.</p>
       <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {museum.items.map((obj,i)=>{
-          const spot=(layout??museum.placements).find(p=>p.objectId===obj.id);
-          if(tab==="Shelf"&&!spot) return null;
-          return <button key={obj.id} onClick={()=>layout&&spot?pick(spot.slot):navigate(tab,obj.id)}
+        {museum.items.map(obj => {
+          const spot = museum.placements.find(p => p.objectId === obj.id);
+          return <button key={obj.id} onClick={() => navigate(tab, obj.id)}
             className="rounded-2xl border border-black/10 bg-[#fffdf7] p-5 text-left wrap-anywhere hover:border-current">
-            <span className="label">{i+1} · {spot?"Slot "+(spot.slot+1):"In library"}</span>
+            <span className="label">{spot ? "Slot " + (spot.slot + 1) : "In library"}</span>
             <span className="mt-2 block font-serif text-2xl">{obj.name}</span>
             <span className="line-clamp-2 text-sm">{obj.story}</span>
           </button>;
         })}
-        {(!museum.items.length || (tab==="Shelf"&&!museum.placements.length)) &&
-          <button className="primary col-span-full" onClick={()=>navigate(museum.items.length?"Object Library":"Add an object")}>
-            {museum.items.length?"Choose from your library":"Add your first object"}</button>}
+        {!museum.items.length && <button className="primary col-span-full" onClick={() => navigate("Add an object")}>Add your first object</button>}
       </div>
     </>}
+    </div>}
   </>;
 }

@@ -1,58 +1,115 @@
-import { Canvas } from "@react-three/fiber";
-import { Html, OrbitControls, RoundedBox } from "@react-three/drei";
-import { Suspense, useState } from "react";
-import PlacedModel from "./PlacedModel";
-import type { Museum, Pose } from "./store";
+import { Canvas, useThree } from "@react-three/fiber";
+import { Environment, Html, Lightformer, RoundedBox } from "@react-three/drei";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Group, Mesh } from "three";
+import { FittedModel, useFittedModel } from "./PlacedModel";
+import { ShelfInteraction, type ShelfInteractionProps, type ShelfPiece } from "./ShelfInteraction";
+import { boards, boardThickness as thickness, cabinetHalfWidth as halfWidth, positionOf, surfaceOf } from "./shelfPlacement";
+import { SoftShadow, useWood } from "./surface";
+import { upright, type Placement } from "./store";
 
-function Piece({url,pose,open}:{url:string;pose?:Pose;open:()=>void}) {
+const floor = -3.12;
 
-  const [hover,setHover] = useState(false);
-  return <group position-y={hover?.08:0} onPointerOver={e=>{e.stopPropagation();setHover(true)}}
-    onPointerOut={()=>setHover(false)} onClick={e=>{e.stopPropagation();if(e.delta<6) open()}}>
-    <PlacedModel url={url} pose={pose}/>
+function Cabinet({reveal}: {reveal: (visible: boolean) => void}) {
+  const {wood, vertical} = useWood();
+  const get = useThree(state => state.get);
+  useEffect(() => {
+    const {gl} = get();
+    gl.shadowMap.needsUpdate = true;
+    reveal(true);
+  }, [get, reveal]);
+  return <>
+    <hemisphereLight color="#fff5ed" groundColor="#d2b59d" intensity={2.2}/>
+    <directionalLight position={[-4.2, 7, 8]} color="#fff4e6" intensity={2.68} castShadow
+      shadow-mapSize={[1024, 1024]} shadow-camera-left={-5.7} shadow-camera-right={5.7}
+      shadow-camera-top={5} shadow-camera-bottom={-5} shadow-radius={3} shadow-bias={-.00035} shadow-normalBias={.013}/>
+    <directionalLight position={[3.8, 2.2, 6]} color="#fff7ed" intensity={.56}/>
+    <Environment resolution={64} frames={1} environmentIntensity={.67}>
+      <Lightformer position={[-3, 2.6, 5]} target={[0, 0, 0]} color="#fff0dd" intensity={2.5} scale={[6, 5, 1]}/>
+      <Lightformer position={[3.5, .4, 3]} target={[0, 0, 0]} color="#fff8eb" intensity={1.7} scale={[3, 4, 1]}/>
+    </Environment>
+    <SoftShadow y={floor} z={-.05} width={11} depth={5.4} opacity={.35}/>
+    <SoftShadow y={floor + .006} z={-.1} width={9.8} depth={2.3} opacity={.3}/>
+    <RoundedBox args={[8.4, 5.5, .105]} position={[0, 0, -.86]} radius={.027} smoothness={2} receiveShadow>
+      <meshStandardMaterial map={vertical} color="#d4bca7" roughness={.94} envMapIntensity={.42}/>
+    </RoundedBox>
+    {[-halfWidth, halfWidth].map(x => <RoundedBox key={x} args={[.2, 5.56, 1.84]} position={[x, 0, 0]}
+      radius={.03} smoothness={2} castShadow receiveShadow>
+      <meshStandardMaterial map={vertical} color="#ddc7ae" roughness={.68} envMapIntensity={.42}/>
+    </RoundedBox>)}
+    {boards.map(y => <RoundedBox key={y} args={[8.48, thickness, 1.84]} position={[0, y, 0]}
+      radius={.014} smoothness={2} castShadow receiveShadow>
+      <meshStandardMaterial map={wood} color={y === 2.7 ? "#efe0cc" : "#e4d0b8"} roughness={.68} envMapIntensity={.42}/>
+    </RoundedBox>)}
+    <RoundedBox args={[8.08, .21, 1.65]} position={[0, -2.85, -.03]}
+      radius={.025} smoothness={2} castShadow receiveShadow>
+      <meshStandardMaterial map={wood} color="#917357" roughness={.82} envMapIntensity={.42}/>
+    </RoundedBox>
+    {[-3.78, 3.78].flatMap(x => [-.61, .6].map(z => <RoundedBox key={`${x}/${z}`}
+      args={[.29, .23, .29]} position={[x, -3.005, z]} radius={.024} smoothness={2} receiveShadow>
+      <meshStandardMaterial map={vertical} color="#977352" roughness={.82} envMapIntensity={.42}/>
+    </RoundedBox>))}
+    {[-3.78, 3.78].flatMap(x => [-.61, .6].map(z => <SoftShadow key={`contact/${x}/${z}`} x={x}
+      y={floor + .009} z={z} width={.7} depth={.55} opacity={.55}/>))}
+  </>;
+}
+
+function Piece({placement, url, registry}: {
+  placement: Placement; url: string; registry: Map<string, ShelfPiece>;
+}) {
+  const pose = placement.pose ?? upright;
+  const model = useFittedModel(url, pose);
+  const root = useRef<Group>(null);
+  const hit = useRef<Mesh>(null);
+  const {extent} = model.fitted;
+
+  useLayoutEffect(() => {
+    if (!root.current || !hit.current) return;
+    registry.set(placement.objectId, {placement, root: root.current, hit: hit.current, extent, measure: model.measure});
+    return () => {registry.delete(placement.objectId);};
+  }, [placement, extent, model.measure, registry]);
+
+  return <group ref={root}>
+    <FittedModel model={model} pose={pose}/>
+    <mesh ref={hit} position-y={extent.y / 2} userData={{objectId: placement.objectId}}>
+      <boxGeometry args={[Math.max(.22, extent.x), Math.max(.22, extent.y), Math.max(.22, extent.z)]}/>
+      <meshBasicMaterial visible={false}/>
+    </mesh>
   </group>;
 }
 
-function Board({x,y,side=false}:{x:number;y:number;side?:boolean}) {
-  return <RoundedBox args={side?[.16,5.5,1.8]:[8.4,.16,1.8]} position={[x,y,0]} radius={.035} smoothness={2} castShadow receiveShadow>
-    <meshStandardMaterial color="#dba56c" roughness={.8}/>
-  </RoundedBox>;
-}
-
-export default function Shelf({museum,urls,open,pick,source}:{pick?:(slot:number)=>void;source:number|null;museum:Museum;urls:Record<string,string>;open:(id:string)=>void}) {
-  return <Canvas shadows frameloop="demand" dpr={[1,1.5]} camera={{position:[0,1,12],fov:32}}>
-    <hemisphereLight intensity={1.6} groundColor="#dfba94"/>
-    <directionalLight castShadow position={[-4,6,7]} intensity={2.1} shadow-mapSize={[1024,1024]}
-      shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-top={6} shadow-camera-bottom={-6} shadow-bias={-.0003}/>
-    <mesh position={[0,0,-.89]} receiveShadow>
-      <boxGeometry args={[8.4,5.5,.08]}/><meshStandardMaterial color="#e9c595"/>
-    </mesh>
-    {[-4.28,4.28].map(x=><Board key={x} x={x} y={0} side/>)}
-    {[-2.7,-.9,.9,2.7].map(y=><Board key={y} x={0} y={y}/>)}
-    {museum.placements.map(({objectId,slot,pose})=>{
-      const item=museum.items.find(o=>o.id===objectId);
-      if(!item || !urls[objectId]) return null;
-      return <group key={objectId} position={[(slot%4-1.5)*2.05,.98-Math.floor(slot/4)*1.8,0]}>
-        <mesh rotation-x={-Math.PI/2} position-y={.005}>
-          <circleGeometry args={[.48,48]}/><meshBasicMaterial transparent opacity={.14} color="#4d2b15"/>
-        </mesh>
-        <Suspense fallback={null}>
-          <Piece url={urls[objectId]} pose={pose} open={()=>pick?pick(slot):open(objectId)}/>
-        </Suspense>
-      </group>;
-    })}
-    {pick && Array.from({length:12},(_,slot)=>{
-      const current=museum.placements.find(p=>p.slot===slot);
-      const title=museum.items.find(o=>o.id===current?.objectId)?.name;
-      return <Html center key={slot} position={[(slot%4-1.5)*2.05,.9-Math.floor(slot/4)*1.8,.95]}>
-        <button aria-label={`Slot ${slot+1} · ${title || "Empty"}`} disabled={!current && source===null}
-          aria-pressed={source===slot} onClick={()=>pick(slot)}
+export default function Shelf({urls, names, source, ...interaction}: ShelfInteractionProps & {
+  source: number | null;
+  urls: Record<string, string>;
+  names: Record<string, string>;
+}) {
+  const [registry] = useState(() => new Map<string, ShelfPiece>());
+  const [revealed, setRevealed] = useState(false);
+  return <Canvas shadows="percentage" frameloop="demand" dpr={[1, 1.25]}
+    className="shelf-canvas" data-revealed={revealed} fallback={<p className="shelf-fallback">Enable WebGL to view the shelf.</p>}
+    camera={{position: [2.34, 1.35, 13.6], fov: 30}}
+    onCreated={({gl}) => {
+      gl.shadowMap.autoUpdate = false;
+      gl.shadowMap.needsUpdate = true;
+    }}>
+    <Suspense fallback={null}>
+      <Cabinet reveal={setRevealed}/>
+      {interaction.placements.map(placement => urls[placement.objectId] && (
+        <Piece key={placement.objectId} placement={placement} url={urls[placement.objectId]} registry={registry}/>
+      ))}
+      <ShelfInteraction {...interaction} registry={registry}/>
+    </Suspense>
+    {interaction.arranging && Array.from({length: 12}, (_, slot) => {
+      const current = interaction.placements.find(p => p.slot === slot);
+      const {x} = positionOf({slot});
+      const title = current && names[current.objectId];
+      return <Html center key={slot} position={[x, surfaceOf(slot) + .08, .96]}>
+        <button aria-label={`Slot ${slot + 1} · ${title || "Empty"}`} disabled={!current && source === null}
+          aria-pressed={source === slot} onClick={() => interaction.onSlot(slot)}
           className="min-w-8 rounded-full border border-white bg-[#fffdf7] px-2 py-1 text-sm shadow disabled:opacity-50 aria-pressed:bg-[#25392f] aria-pressed:text-white">
-          {source===slot?"✓":!current && source!==null?"+":slot+1}
+          {source === slot ? "✓" : !current && source !== null ? "+" : slot + 1}
         </button>
       </Html>;
     })}
-    <OrbitControls enablePan={false} minDistance={7} maxDistance={15} minAzimuthAngle={-.48} maxAzimuthAngle={.48}
-      minPolarAngle={1.23} maxPolarAngle={1.65}/>
   </Canvas>;
 }

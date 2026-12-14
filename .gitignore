@@ -19,4 +19,7 @@ credentials*.json
 # Local reference photos, generated models and handoff archives
 /*.png
 *.glb
+!/public/exhibits/ceramic-mug.glb
+!/public/exhibits/letter-b.glb
+!/public/exhibits/plush-money-plant.glb
 /PersonalMuseum-Handoff.zip

@@ -13,7 +13,7 @@ export default function StoryForm({item, saving, onSave, cancel}:{
     <h2 className="font-serif text-3xl">The story behind it</h2>
     {(["name","date","location","tags","story","gratitude"] as const).map(key=>
       <label key={key} className="grid gap-1 text-sm">
-        {key[0].toUpperCase()+key.slice(1)}{key==="name"?" *":" (optional)"}
+        {key==="date"?"Acquired date":key[0].toUpperCase()+key.slice(1)}{key==="name"?" *":" (optional)"}
         {key==="story"||key==="gratitude"?
           <textarea rows={key==="story"?4:2} name={key} defaultValue={item?.[key]} className="rounded-xl border border-black/20 p-3"
             placeholder={key==="story"?"What makes this worth keeping?":"Who or what are you grateful for?"}/>:

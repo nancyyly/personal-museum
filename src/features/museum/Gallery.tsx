@@ -1,0 +1,177 @@
+import dynamic from "next/dynamic";
+import { useEffect, useRef, useState } from "react";
+import { PreviewBoundary } from "../studio/Studio";
+import { useGallerySound } from "./gallerySound";
+import type { ShelfControls } from "./ShelfInteraction";
+import { ObjectBook, orderedExhibits } from "./ObjectBook";
+import type { Exhibit, Placement, Pose } from "./store";
+
+const Shelf = dynamic(() => import("./Shelf"), {ssr: false});
+
+type Props = {
+  title: string;
+  ready: boolean;
+  saving: boolean;
+  notes: Exhibit[];
+  placements: Placement[];
+  urls: Record<string, string>;
+  bookOrder?: string[];
+  saveBookOrder: (order: string[]) => Promise<boolean>;
+  storedPoses?: Record<string, Pose>;
+  manage: (id: string) => void;
+  library: () => void;
+  add: () => void;
+  rename?: () => void;
+  editLayout: () => void;
+  layoutEditing: boolean;
+  saveLayout: () => void;
+  cancelLayout: () => void;
+  source: number | null;
+  pick: (slot: number) => void;
+  commit: (placement: Placement) => Promise<boolean>;
+};
+
+export function Gallery({
+  title, ready, saving, notes, placements, urls, bookOrder, saveBookOrder, storedPoses, manage, library, add,
+  rename, editLayout, layoutEditing, saveLayout, cancelLayout, source, pick, commit,
+}: Props) {
+  const [view, setView] = useState({angle: .17});
+  const [target, setTarget] = useState("");
+  const [leaf, setLeaf] = useState("");
+  const [panel, setPanel] = useState<"settings" | "objects" | null>(null);
+  const [clean, setClean] = useState(false);
+  const [contact, setContact] = useState(false);
+  const [handling, setHandling] = useState(false);
+  const commands = useRef<ShelfControls | null>(null);
+  const contactTimer = useRef<number>(0);
+  const objectButton = useRef<HTMLButtonElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const objectsButton = useRef<HTMLButtonElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const {muted, mute, play} = useGallerySound();
+  const names = Object.fromEntries(notes.map(note => [note.id, note.name]));
+  const shown = placements.flatMap(spot => {
+    const note = notes.find(item => item.id === spot.objectId);
+    return note ? [note] : [];
+  });
+  const active = shown.find(note => note.id === target);
+  const bookItems = orderedExhibits(notes, bookOrder);
+  const current = bookItems.find(item => item.id === leaf);
+
+  function openBook(id: string) {
+    setTarget(id);
+    setPanel(null);
+    setLeaf(id);
+    play("note");
+  }
+
+  function closeBook() {
+    setLeaf("");
+    requestAnimationFrame(() => objectButton.current?.focus({preventScroll:true}));
+  }
+
+  function showContact() {
+    setContact(true);
+    play("contact");
+    window.clearTimeout(contactTimer.current);
+    contactTimer.current = window.setTimeout(() => setContact(false), 650);
+  }
+
+  useEffect(() => () => window.clearTimeout(contactTimer.current), []);
+
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || current) return;
+      if (clean) setClean(false);
+      else if (panel) {
+        setPanel(null);
+        (panel === "settings" ? settingsButton : objectsButton).current?.focus();
+      } else if (layoutEditing && !saving) cancelLayout();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [cancelLayout, clean, current, layoutEditing, panel, saving]);
+
+  useEffect(() => {
+    if (!panel) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !toolbar.current?.contains(event.target)) setPanel(null);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [panel]);
+
+  return <section className="gallery" data-clean={clean} data-contact={contact} aria-label={`${title} gallery`}>
+    <div className="gallery-stage" data-testid="shelf-stage">
+      <PreviewBoundary>
+        <Shelf placements={placements} urls={urls} names={names} view={view} commands={commands}
+          clean={clean} busy={!ready || saving} arranging={layoutEditing} source={source}
+          onOpen={openBook} onEdit={id => setTarget(id)} onContact={showContact}
+          onSlot={pick} onCommit={commit} onHandling={setHandling}/>
+      </PreviewBoundary>
+    </div>
+
+    <div className="gallery-header" ref={toolbar}>
+      <div className="space-breadcrumb">
+        <a className="space-back" href="#"><span aria-hidden="true">←</span> My Museum</a>
+        <span className="space-divider" aria-hidden="true"/>
+        <h1>{title}</h1>
+      </div>
+      <div className="gallery-header-actions">
+        {shown.length > 0 && <button className="gallery-small-button" ref={objectsButton} type="button"
+          aria-expanded={panel === "objects"} aria-controls={panel === "objects" ? "gallery-objects" : undefined}
+          onClick={() => setPanel(panel === "objects" ? null : "objects")}>Objects</button>}
+        <button className="gallery-icon-button" ref={settingsButton} type="button" aria-label="Settings"
+          aria-expanded={panel === "settings"} aria-controls={panel === "settings" ? "gallery-settings" : undefined}
+          onClick={() => setPanel(panel === "settings" ? null : "settings")}><span aria-hidden="true">⚙</span></button>
+      </div>
+      {panel === "settings" && <section id="gallery-settings" className="gallery-popover" aria-label="Settings">
+        <label className="gallery-mute"><input type="checkbox" checked={muted} onChange={event => mute(event.target.checked)}/> Mute sounds</label>
+        <button onClick={() => {setView({angle: 0}); setPanel(null);}}>Front view</button>
+        <button onClick={() => {setClean(true); setPanel(null);}} disabled={layoutEditing}>Clean view</button>
+        <button onClick={library} disabled={!ready || saving}>Object Library</button>
+        {shown.length > 0 && <button disabled={!ready || saving || layoutEditing} onClick={() => {setPanel(null); editLayout();}}>Move between shelves</button>}
+        {rename && <button onClick={rename} disabled={!ready || saving}>Rename museum</button>}
+      </section>}
+      {panel === "objects" && <section id="gallery-objects" className="gallery-popover" aria-label="Objects on display">
+        {shown.map(note => <button key={note.id} onClick={() => openBook(note.id)}>
+          {note.name}<span aria-hidden="true">↗</span>
+        </button>)}
+      </section>}
+    </div>
+
+    {!shown.length && !layoutEditing && ready && <button className="gallery-first" onClick={add}>
+      Add your first object <span aria-hidden="true">→</span>
+    </button>}
+
+    <div className="gallery-footer">
+      {layoutEditing ? <div className="gallery-layout">
+        <p role="status">{source === null ? "Select an object or slot." : "Choose a slot to move or swap."}</p>
+        <button disabled={saving} onClick={saveLayout}>Save layout</button>
+        <button disabled={saving} onClick={cancelLayout}>Cancel</button>
+      </div> : <>
+        <div className="gallery-interaction-hint" aria-live="polite">
+          {contact ? "Another object is in the way" : "Drag an object to move it · Drag the room to look around"}
+        </div>
+        {active && <div className="gallery-rotate" role="group" aria-label={`Rotate ${active.name}`}>
+          <button type="button" aria-label="Rotate left 15 degrees" disabled={saving || handling} onClick={() => commands.current?.rotate(active.id, -15)}>↶</button>
+          <span title={active.name}>{active.name}</span>
+          <button type="button" aria-label="Rotate right 15 degrees" disabled={saving || handling} onClick={() => commands.current?.rotate(active.id, 15)}>↷</button>
+        </div>}
+        <div className="gallery-views" role="group" aria-label="Gallery view">
+          <button type="button" aria-pressed={!current} onClick={closeBook}>Shelf view</button>
+          <button type="button" ref={objectButton} aria-pressed={!!current} disabled={!bookItems.length}
+            onClick={() => {if (bookItems.length) openBook(bookItems[0].id);}}>
+            Object view
+          </button>
+        </div>
+      </>}
+      <button className="gallery-add" onClick={add} disabled={!ready || saving || handling}><span aria-hidden="true">+</span> Add object</button>
+    </div>
+    {current && <ObjectBook title={title} items={bookItems} current={current} urls={urls}
+      poseFor={id => placements.find(item => item.objectId === id)?.pose ?? storedPoses?.[id]}
+      saving={saving} close={closeBook} manage={manage} saveOrder={saveBookOrder}
+      select={setLeaf} onPageTurn={() => play("page")}/>}
+    {clean && <button className="gallery-clean-exit" onClick={() => setClean(false)}>Exit clean view</button>}
+  </section>;
+}

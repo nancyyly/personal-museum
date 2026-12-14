@@ -9,7 +9,6 @@ import type { Exhibit } from "../museum/store";
 import Image from "next/image";
 
 const Viewer = dynamic(() => import("./Viewer"), { ssr: false });
-const storageKey = "museum.task";
 
 export class PreviewBoundary extends Component<{children:ReactNode}> {
   state = {failed:false};
@@ -19,7 +18,8 @@ export class PreviewBoundary extends Component<{children:ReactNode}> {
   }
 }
 
-export default function Studio({enabled,collect,saving}:{enabled:boolean;collect:(item:Exhibit,pose:Pose)=>Promise<void>;saving:boolean}) {
+export default function Studio({enabled,collect,saving,taskKey}:{enabled:boolean;collect:(item:Exhibit,pose:Pose)=>Promise<void>;saving:boolean;taskKey:string}) {
+  const pendingKey = taskKey === "museum.task" ? "museum.pending" : `${taskKey}.pending`;
   const [modelBlob,setModelBlob] = useState<Blob>();
   const [pose,setPose] = useState(upright);
   const [confirmed,setConfirmed] = useState(false);
@@ -41,10 +41,10 @@ export default function Studio({enabled,collect,saving}:{enabled:boolean;collect
   const [view,setView] = useState(0);
 
   useEffect(()=>{
-    const saved = sessionStorage.getItem(storageKey);
-    if (!saved && sessionStorage.getItem("museum.pending")) queueMicrotask(()=>setUncertain(true));
+    const saved = sessionStorage.getItem(taskKey);
+    if (!saved && sessionStorage.getItem(pendingKey)) queueMicrotask(()=>setUncertain(true));
     if (saved) queueMicrotask(()=>setTicket(saved));
-  },[]);
+  },[taskKey,pendingKey]);
   useEffect(()=>()=>{if(photo) URL.revokeObjectURL(photo);},[photo]);
 
   useEffect(() => {
@@ -152,7 +152,7 @@ export default function Studio({enabled,collect,saving}:{enabled:boolean;collect
     setMessage(id ? "Restoring task…" : "Submitting your photo…");
     let received = false;
     try {
-      if (!id) sessionStorage.setItem("museum.pending","1");
+      if (!id) sessionStorage.setItem(pendingKey,"1");
       const headers = new Headers({"x-studio-code":code});
       if(id) headers.set("x-resume-id",id);
       else headers.set("x-confirm","generate");
@@ -160,7 +160,7 @@ export default function Studio({enabled,collect,saving}:{enabled:boolean;collect
       const data = await res.json().catch(()=>null);
       if(!res.ok || !data?.ticket){
         if(!id && (!data?.error || data.uncertain)) setUncertain(true);
-        else if(!id) sessionStorage.removeItem("museum.pending");
+        else if(!id) sessionStorage.removeItem(pendingKey);
         setMessage(data?.error || "Unexpected server response (HTTP "+res.status+").");
         return;
       }
@@ -168,8 +168,8 @@ export default function Studio({enabled,collect,saving}:{enabled:boolean;collect
       setLocalModel(undefined);
       setTicket(data.ticket);
       setUncertain(false);
-      sessionStorage.setItem(storageKey,data.ticket);
-      sessionStorage.removeItem("museum.pending");
+      sessionStorage.setItem(taskKey,data.ticket);
+      sessionStorage.removeItem(pendingKey);
       setMessage("Checking generation status…");
     } catch {
       if (received) setMessage("Task received. Keep this tab open because local storage is unavailable.");
@@ -218,7 +218,7 @@ export default function Studio({enabled,collect,saving}:{enabled:boolean;collect
         {uncertain && <div className="text-sm text-[#8e482b]">
           Check your Tripo history before submitting again. If a task exists, use its ID below.
           <button type="button" className="mt-2 underline" onClick={()=>{
-            sessionStorage.removeItem("museum.pending");setUncertain(false);setMessage("");
+            sessionStorage.removeItem(pendingKey);setUncertain(false);setMessage("");
           }}>I checked Tripo and found no task</button>
         </div>}
         <input aria-label="Existing Tripo task ID" placeholder="Existing Tripo task ID (optional)"
@@ -232,14 +232,14 @@ export default function Studio({enabled,collect,saving}:{enabled:boolean;collect
       {paused && <button type="button" className="primary" onClick={()=>setPaused(false)}>Check again</button>}
       {url && <a href={url} target="_blank" rel="noreferrer" className="primary">Download GLB ↗</a>}
       {(paused||url) && <button type="button" onClick={()=>{
-        sessionStorage.removeItem(storageKey);setLocalModel(undefined);setTicket("");setExisting("");setUrl("");setMessage("");setPaused(false);setPhoto("");setFile(undefined);
+        sessionStorage.removeItem(taskKey);setLocalModel(undefined);setTicket("");setExisting("");setUrl("");setMessage("");setPaused(false);setPhoto("");setFile(undefined);
       }}>Clear preview and start over</button>}
     </form>}
     <section>
       {!writing && <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
         <label className="relative cursor-pointer rounded-full border px-4 py-2 focus-within:ring-2">
           Open local GLB
-          <input type="file" accept=".glb" className="absolute inset-0 w-full cursor-pointer opacity-0"
+          <input aria-label="Open local GLB" type="file" accept=".glb" className="absolute inset-0 w-full cursor-pointer opacity-0"
             onChange={event=>{
               const model = event.target.files?.[0];
               if (model) setLocalModel(model);
