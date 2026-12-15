@@ -8,14 +8,14 @@ export function DisplayControls({pose,change}:{pose:Pose;change:(p:Pose)=>void})
       <button type="button" className="text-sm underline" onClick={()=>change(upright)}>Reset</button>
     </div>
     {(["yaw","tilt","size"] as const).map(key=>{
-      const [min,max] = key==="yaw"?[0,360]:key==="tilt"?[-45,45]:[50,130];
+      const [min,max] = key==="yaw"?[0,360]:key==="tilt"?[-45,45]:[1,Math.max(150,pose.size+10)];
       return <label key={key} className="grid gap-1 text-sm">
         <span className="flex justify-between">
           {{yaw:"Rotation",tilt:"Tilt",size:"Size"}[key]}
-          <span className="tabular-nums">{pose[key]}{key==="size"?"%":"°"}</span>
+          <span className="tabular-nums">{Math.round(pose[key])}{key==="size"?"%":"°"}</span>
         </span>
         <input type="range" className="w-full accent-[#25392f]" min={min} max={max}
-          value={pose[key]} onChange={e=>change({...pose,[key]:e.target.valueAsNumber})}/>
+          value={Math.round(pose[key])} onChange={e=>change({...pose,[key]:e.target.valueAsNumber})}/>
       </label>;
     })}
     <div className="flex gap-3">

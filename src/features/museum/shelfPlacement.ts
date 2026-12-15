@@ -12,7 +12,7 @@ const tolerance = 1e-6;
 const axes = ["x", "z"] as const;
 
 export function rowOf(slot: number) {
-  return Math.floor(slot / 4);
+  return Math.floor((slot % 12) / 4);
 }
 
 export function surfaceOf(slot: number) {
@@ -125,5 +125,26 @@ export function nudge(start: ShelfPosition, desired: ShelfPosition, extent: Foot
 }
 
 export function freeSlot(row: number, occupied: number[]) {
-  return [0,1,2,3].map(column=>row*4+column).find(slot=>!occupied.includes(slot));
+  // The first twelve identifiers preserve old row/column anchors. Further
+  // groups of twelve identify additional objects without limiting capacity.
+  const taken=new Set(occupied);
+  for(let base=row*4;;base+=12){
+    for(let slot=base;slot<base+4;slot++) if(!taken.has(slot)) return slot;
+  }
+}
+
+// Sizes are percentages of a normalized model. The envelope depends on its
+// current orientation and the available board, not a preset zoom range.
+export function capacity(extent: Footprint) {
+  return Math.min((8.2-2*clearance)/extent.x,1.635/extent.y,(1.7275-2*clearance)/extent.z);
+}
+
+export function rotateDrag(pointerType:string, shift:boolean, dx:number, dy:number) {
+  return pointerType === "mouse" && !shift && Math.abs(dx) > 1.35 * Math.abs(dy);
+}
+
+export function wheelIntent(dx:number,dy:number,pinch:boolean) {
+  if (pinch && dy) return {factor:Math.exp(-dy*.012),degrees:0};
+  if (Math.abs(dx)>Math.abs(dy)) return {factor:1,degrees:dx*.65};
+  return null;
 }

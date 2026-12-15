@@ -8,11 +8,12 @@ export type Details = {
   story: string;
   gratitude: string;
 };
+export type SaveDetails = (id: string, details: Details) => Promise<boolean>;
 export type Exhibit = Details & { id: string; model: Blob | string; photo?: Blob; collectedAt?: string };
 export type Pose = { yaw: number; tilt: number; size: number };
 export const upright: Pose = { yaw: 0, tilt: 0, size: 100 };
 export type Placement = { objectId: string; slot: number; pose?: Pose; position?: ShelfPosition };
-export type Museum = { title: string; items: Exhibit[]; placements: Placement[]; bookOrder?: string[]; storedPoses?: Record<string,Pose> };
+export type Museum = { curatedVersion?: number; title: string; items: Exhibit[]; placements: Placement[]; bookOrder?: string[]; storedPoses?: Record<string,Pose> };
 export const initial: Museum = { title: "My Museum", items: [], placements: [] };
 
 export function poseFor(museum: Museum, id: string): Pose {
@@ -37,9 +38,9 @@ export function remove(museum: Museum, id: string, permanently=false): Museum {
 
 export function place(museum: Museum, id: string, pose=poseFor(museum,id), firstSlot=0): Museum {
   if (museum.placements.some(p=>p.objectId===id)) return museum;
-  const slot = museum.placements.length === 0 ? firstSlot :
-    Array.from({length:12},(_,i)=>i).find(i=>!museum.placements.some(p=>p.slot===i));
-  if (slot === undefined) return updatePose(museum,id,pose);
+  const taken=new Set(museum.placements.map(p=>p.slot));
+  let slot=firstSlot;
+  while(taken.has(slot)) slot++;
   const storedPoses = {...museum.storedPoses};
   delete storedPoses[id];
   return {...museum,storedPoses,placements:[...museum.placements,{objectId:id,slot,pose}]};

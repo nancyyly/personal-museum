@@ -57,7 +57,8 @@ function Cabinet({reveal}: {reveal: (visible: boolean) => void}) {
 function Piece({placement, url, registry}: {
   placement: Placement; url: string; registry: Map<string, ShelfPiece>;
 }) {
-  const pose = placement.pose ?? upright;
+  const [live,setLive]=useState<typeof placement.pose>();
+  const pose = live ?? placement.pose ?? upright;
   const model = useFittedModel(url, pose);
   const root = useRef<Group>(null);
   const hit = useRef<Mesh>(null);
@@ -65,14 +66,14 @@ function Piece({placement, url, registry}: {
 
   useLayoutEffect(() => {
     if (!root.current || !hit.current) return;
-    registry.set(placement.objectId, {placement, root: root.current, hit: hit.current, extent, measure: model.measure});
+    registry.set(placement.objectId, {placement, root: root.current, hit: hit.current, extent, measure: model.measure, setLive});
     return () => {registry.delete(placement.objectId);};
   }, [placement, extent, model.measure, registry]);
 
   return <group ref={root}>
     <FittedModel model={model} pose={pose}/>
     <mesh ref={hit} position-y={extent.y / 2} userData={{objectId: placement.objectId}}>
-      <boxGeometry args={[Math.max(.22, extent.x), Math.max(.22, extent.y), Math.max(.22, extent.z)]}/>
+      <boxGeometry args={[Math.max(.075, extent.x), Math.max(.075, extent.y), Math.max(.075, extent.z)]}/>
       <meshBasicMaterial visible={false}/>
     </mesh>
   </group>;

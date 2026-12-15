@@ -437,3 +437,32 @@
     visibility: hidden;
   }
 }
+
+.pageTop { align-items: center; min-height: 40px; }
+.edit {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 6px 10px;
+  font: 750 12px/1.15 var(--museum-rounded), sans-serif;
+  letter-spacing: 0;
+  color: #77462e;
+  border: 1px solid #ad8862;
+  border-radius: 20px;
+}
+.edit:hover { background: #eedcc0; }
+.editor {
+  margin: auto;
+  width: min(510px, 94vw);
+  max-height: 90dvh;
+  border: 1px solid #c5b499;
+  border-radius: 22px;
+  color: var(--ink);
+  background: #fffdf7;
+  font: 500 15px/1.4 var(--museum-rounded), sans-serif;
+  overscroll-behavior: contain;
+  box-shadow: 0 20px 80px #3a281a45;
+}
+.editor::backdrop { background: #2e21195c; }
+.editor form { gap: 12px; }
+.editor input, .editor textarea { padding: 9px 11px; background: #fff; min-width: 0; }
+.editor [role="alert"] { padding: 16px 22px 0; color: #922e19; }

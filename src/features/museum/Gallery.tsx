@@ -5,12 +5,16 @@ import { useGallerySound } from "./gallerySound";
 import type { ShelfControls } from "./ShelfInteraction";
 import { ObjectBook, orderedExhibits } from "./ObjectBook";
 import { ShelfNote } from "./ShelfNote";
-import { upright, type Exhibit, type Placement, type Pose } from "./store";
+import { upright, type SaveDetails, type Exhibit, type Placement, type Pose } from "./store";
 
 const Shelf = dynamic(() => import("./Shelf"), {ssr: false});
 
 type Props = {
   title: string;
+  undo:()=>void;
+  reset:()=>void;
+  canUndo:boolean;
+  onOverflow:(ids:string[])=>void;
   ready: boolean;
   saving: boolean;
   notes: Exhibit[];
@@ -19,6 +23,7 @@ type Props = {
   bookOrder?: string[];
   saveBookOrder: (order: string[]) => Promise<boolean>;
   storedPoses?: Record<string, Pose>;
+  saveDetails: SaveDetails;
   manage: (id: string) => void;
   library: () => void;
   add: () => void;
@@ -29,11 +34,11 @@ type Props = {
   cancelLayout: () => void;
   source: number | null;
   pick: (slot: number) => void;
-  commit: (placements: Placement[]) => Promise<boolean>;
+  commit: (placements: Placement[],automatic?:boolean) => Promise<boolean>;
 };
 
 export function Gallery({
-  title, ready, saving, notes, placements, urls, bookOrder, saveBookOrder, storedPoses, manage, library, add,
+  title, undo, reset, canUndo, onOverflow, ready, saving, notes, placements, urls, bookOrder, saveBookOrder, storedPoses, saveDetails, manage, library, add,
   rename, editLayout, layoutEditing, saveLayout, cancelLayout, source, pick, commit,
 }: Props) {
   const [view, setView] = useState({angle: .17});
@@ -119,7 +124,14 @@ export function Gallery({
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || current) return;
+      if (current) return;
+      if ((event.metaKey||event.ctrlKey) && !event.shiftKey && event.key.toLowerCase()==="z" &&
+          !(event.target instanceof HTMLElement && event.target.closest("textarea,input,[contenteditable]"))) {
+        event.preventDefault();
+        if(canUndo && !saving && !handling && !layoutEditing && !draft) undo();
+        return;
+      }
+      if(event.key !== "Escape") return;
       if (clean) setClean(false);
       else if (panel) {
         setPanel(null);
@@ -129,7 +141,7 @@ export function Gallery({
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [cancelLayout, clean, current, layoutEditing, panel, saving]);
+  }, [cancelLayout, clean, current, layoutEditing, panel, saving, undo, canUndo, handling, draft]);
 
   useEffect(() => {
     if (!panel) return;
@@ -143,9 +155,9 @@ export function Gallery({
   return <section className="gallery" data-clean={clean} data-contact={contact} aria-label={`${title} gallery`}>
     <div className="gallery-stage" data-testid="shelf-stage">
       <PreviewBoundary>
-        <Shelf focusId={active?.id??""} onHover={hoverPiece}
+        <Shelf onOverflow={onOverflow} focusId={active?.id??""} onHover={hoverPiece}
           onPinch={(id,size,stage)=>{
-            if(stage==="move") previewPose(id,{...(placements.find(p=>p.objectId===id)?.pose??upright),size:Math.min(130,Math.max(50,size))});
+            if(stage==="move") previewPose(id,{...(placements.find(p=>p.objectId===id)?.pose??upright),size:Math.max(1,size)});
             else finishPose(stage==="save");
           }}
           placements={draft?placements.map(p=>p.objectId===draft.objectId?draft:p):placements} urls={urls} names={names} view={view} commands={commands}
@@ -179,6 +191,8 @@ export function Gallery({
         <button onClick={() => {setClean(true); setPanel(null);}} disabled={layoutEditing}>Clean view</button>
         <button onClick={library} disabled={!ready || saving}>Object Library</button>
         {shown.length > 0 && <button disabled={!ready || saving || layoutEditing} onClick={() => {setPanel(null); closeNote(); editLayout();}}>Move between shelves</button>}
+        <button disabled={!canUndo||saving||handling||layoutEditing} onClick={undo}>Undo ⌘Z</button>
+        <button disabled={saving||handling||layoutEditing} onClick={reset}>Reset Museum</button>
         {rename && <button onClick={rename} disabled={!ready || saving}>Rename museum</button>}
       </section>}
       {panel === "objects" && <section id="gallery-objects" className="gallery-popover" aria-label="Objects on display">
@@ -211,7 +225,7 @@ export function Gallery({
     </div>
     {current && <ObjectBook title={title} items={bookItems} current={current} urls={urls}
       poseFor={id => placements.find(item => item.objectId === id)?.pose ?? storedPoses?.[id]}
-      saving={saving} close={closeBook} manage={manage} saveOrder={saveBookOrder}
+      saving={saving} close={closeBook} saveDetails={saveDetails} manage={manage} saveOrder={saveBookOrder}
       select={setLeaf} onPageTurn={() => play("page")}/>}
     {clean && <button className="gallery-clean-exit" onClick={() => setClean(false)}>Exit clean view</button>}
   </section>;

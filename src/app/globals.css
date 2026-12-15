@@ -342,6 +342,7 @@ button:focus-visible, a:focus-visible {
   font-family: var(--museum-rounded), sans-serif;
 }
 
+html:has(.gallery) { overscroll-behavior-x: none; }
 .gallery-stage { position: absolute; inset: 0; }
 .shelf-canvas, .shelf-canvas canvas { touch-action: none; }
 .shelf-fallback { display: grid; height: 100%; place-items: center; }

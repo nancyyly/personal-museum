@@ -12,7 +12,7 @@ export function ShelfNote({item,expanded,pose,disabled,close,read,adjust,finish}
   const slid=useRef(false);
 
   function handle(key:"yaw"|"size",symbol:string,label:string) {
-    const clamp=(n:number)=>key==="yaw" ? (n%360+360)%360 : Math.max(50,Math.min(130,n));
+    const clamp=(n:number)=>key==="yaw" ? (n%360+360)%360 : Math.max(1,n);
     function end(e:PointerEvent,save:boolean){
       if(drag.current?.pointer!==e.pointerId) return;
       drag.current=null;
@@ -38,7 +38,7 @@ export function ShelfNote({item,expanded,pose,disabled,close,read,adjust,finish}
       onLostPointerCapture={e=>end(e,false)}
       onClick={e=>{
         if(!slid.current || e.detail===0){
-          const value=key==="size" && pose.size>=130?120:pose[key]+(key==="yaw"?15:10);
+          const value=pose[key]+(key==="yaw"?15:10);
           adjust({...pose,[key]:clamp(value)});
           finish(true);
         }
@@ -51,7 +51,7 @@ export function ShelfNote({item,expanded,pose,disabled,close,read,adjust,finish}
         adjust({...pose,[key]:clamp(pose[key]+sign*5)});
         finish(true);
       }}>
-      <span aria-hidden>{symbol}</span> {pose[key]}{key==="yaw"?"°":"%"}
+      <span aria-hidden>{symbol}</span> {Math.round(pose[key])}{key==="yaw"?"°":"%"}
     </button>;
   }
 

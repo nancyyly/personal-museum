@@ -24,7 +24,7 @@ Before accounts are integrated, private testers use a shared studio code for pai
 
 ## Museum preview
 
-My Museum opens on a space picker. Curated Space starts with two bundled pieces, the letter B and the plush money tree, and object notes. Empty Space starts without any pieces and opens the existing studio from Add your first object. Both use the three-row shelf and save their own stories and placements in separate IndexedDB records. A pre-existing browser collection stays at its original storage key and is accessible under Open previous collection. The picker exposes Add a space as an entry to the import space. Connect to friends is marked Coming soon.
+My Museum opens on a space picker. Curated Space starts with six bundled pieces and object notes. The original letter B and plush money tree retain their middle shelf positions. Paper Dinosaur and Yellow Plush sit above them, with the CRH-380A Train and Cupcake Piggy Bank below. The demo keeps the other spaces hidden. Connect to friends is marked Coming soon.
 
 Shelf view shows the full cabinet. Drag the space around a piece to turn the bounded camera. Object view opens the space's collection book. Tap a piece to open its spread directly. Each page holds one record with a horizontal 360-degree GLB viewer, details and story. Each spread holds up to two objects. Drag a paper edge or lower corner to curl it toward the spine. Releasing before the midpoint returns the paper to its starting position. Previous and Next spread, index tabs, and left and right arrow keys use the same turn. A committed turn is the only turn that plays paper sound. Dragging the model only rotates that object. Contents saves each space's book order independently from placements. Close the book or press Escape to return to the same shelf camera. A compact settings panel contains the sound preference, front view, Object Library, and clean recording view.
 
@@ -34,8 +34,18 @@ The local preview stores binary models and metadata in IndexedDB, scoped to a br
 
 ## Display and placement
 
-During collection, drag the preview or use rotation (0–360°), tilt (±45°) and size (50–130%) controls. Set as display angle locks the preview until edited. Saving the story stores the current settings. Adjust Display previews updates on the shelf and saves them independently of the original GLB. The fitted model rests on the board at the lowest point of its rotated geometry, with a contact shadow in the slot. Removing an exhibit from the shelf preserves the last pose for its next placement. Existing exhibits default to upright at 100%.
+During collection, drag the preview or use rotation (0–360°), tilt (±45°) and size (limited by the shelf geometry) controls. Set as display angle locks the preview until edited. Saving the story stores the current settings. Adjust Display previews updates on the shelf and saves them independently of the original GLB. The fitted model rests on the board at the lowest point of its rotated geometry, with a contact shadow in the slot. Removing an exhibit from the shelf preserves the last pose for its next placement. Existing exhibits default to upright at 100%.
 
-Drag a piece within a board or move it vertically to another board with a free slot. Neighboring objects slide slightly when space permits. Full boards reject the move. Save all affected positions together on release. Pointer cancellation restores the original positions. The separate Move between shelves panel still supports explicit swaps.
+Drag a piece within a board or move vertically to another board with enough physical space. Neighboring objects slide slightly when space permits. Full boards reject the move. Save all affected positions together on release. Pointer cancellation restores the original positions. The separate Move between shelves panel still supports explicit swaps.
 
 Hover shows the object title. Select the object for a short note, drag the rotation or size handle, or use arrow keys with a focused handle. Pinch from the object to resize. Double-click or choose Read more for the original book. Close with ×, Escape or empty space. The gallery keeps the mute and clean recording controls.
+
+## Single-space demo
+
+The My Museum directory links directly to #curated. This edition exposes only one curated space, with local imports and the original collection book. The empty-space and legacy data remain untouched. Hover and pinch to scale, or scroll horizontally to rotate, including during a drag. Vertical scrolling alone does not adjust objects. Touch limits use the measured geometry. Positions are continuous within each board. Legacy slot labels retain their original meaning for loading old layouts.
+
+Undo uses the last 16 saved states in the current visit. Reset Museum restores built-in objects and moves added objects to the library. It never requests generation. User accounts and additional GLBs are deferred.
+
+## Shelf rotation and book editing
+
+Horizontal primary mouse drags rotate a piece. Shift-drag moves it, and a vertical start preserves cross-row dragging. The gesture locks after the drag threshold. Each page has Edit details for its own record. Saving updates the stored exhibit and keeps the spread open. Cancel discards the draft. Arrow keys inside the editor do not turn pages.

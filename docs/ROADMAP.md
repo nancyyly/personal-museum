@@ -38,3 +38,11 @@ The My Museum picker opens Curated Space or Empty Space. The curated shelf uses 
 ### Lyra shelf interaction pass
 
 Based on Winnie’s winnie/handoff at 4cf22b7. The lyra/shelf-studio branch adds shelf notes, gesture controls and bounded pushes. Free movement between boards coexists with the existing slot swap panel. Test touch gestures and desktop pointer behavior on actual devices before recording. No change to paid generation or account configuration.
+
+### Single-space demo pass
+
+The original My Museum directory shows one curated shelf for the demo. Gesture changes, continuous placement, undo and reset are implemented. Test trackpad input on the presentation Mac. Return to empty personal spaces for the production version.
+
+### Six-object Curated Space
+
+Keep the My Museum directory and existing book, controls and notes. Check all three spreads and the six models on the presentation device. Add owner-approved stories for the four new pieces, then test adding a seventh GLB, saving, refreshing and undoing a reset. Follow with private cloud persistence and revocable single-object gratitude links.

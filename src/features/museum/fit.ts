@@ -3,9 +3,7 @@ import type { BufferGeometry, Object3D } from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import type { Pose } from "./store";
 
-const gap = 1.64;
-const slotWidth = 2.05;
-const boardDepth = 1.8;
+import { capacity } from "./shelfPlacement";
 const usedVertices = new WeakMap<BufferGeometry, Uint32Array>();
 
 function vertexIndices(geometry: BufferGeometry) {
@@ -66,15 +64,11 @@ export function rotatedBounds(scene: Object3D, yaw: number, tilt: number) {
 export function fit(bounds: Box3, size: Pose["size"], unit = 1) {
   const extent = bounds.getSize(new Vector3());
   const center = bounds.getCenter(new Vector3());
-  // Keep the existing size control and leave clearance at maximum size.
-  const scale = unit * Math.min(
-    1.25 / Math.max(extent.x, extent.y, extent.z, 1e-8),
-    gap / Math.max(extent.y, 1e-8) / 1.3,
-    (slotWidth - .08) / Math.max(extent.x, 1e-8) / 1.3,
-    (boardDepth - .12) / Math.max(extent.z, 1e-8) / 1.3,
-  ) * size / 100;
+  const base = 1.25 / Math.max(extent.x,extent.y,extent.z,1e-8);
+  const maxSize = Math.floor(100*capacity(extent)/base);
+  const scale = unit * base * Math.max(1,Math.min(maxSize,size))/100;
   return {
-    scale,
+    scale,maxSize,
     extent: extent.multiplyScalar(scale),
     position: new Vector3(-center.x * scale, -bounds.min.y * scale, -center.z * scale),
   };

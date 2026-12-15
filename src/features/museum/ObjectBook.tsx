@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { BookPage, type PageCapture } from "./BookPage";
 import { PaperCurl, type CurlPainter, type TurnDirection } from "./PaperCurl";
-import type { Exhibit, Pose } from "./store";
+import type { SaveDetails, Exhibit, Pose } from "./store";
 import styles from "./ObjectBook.module.css";
 
 export function orderedExhibits(items: Exhibit[], order: string[] | undefined) {
@@ -28,6 +28,7 @@ type Props = {
   select: (id: string) => void;
   onPageTurn: () => void;
   saveOrder: (order: string[]) => Promise<boolean>;
+  saveDetails: SaveDetails;
   manage: (id: string) => void;
 };
 
@@ -41,7 +42,7 @@ type Turn = {
 };
 type Drag = {pointer: number; x: number; travel: number; direction: TurnDirection};
 
-export function ObjectBook({title, items, current, urls, poseFor, saving, close, select, onPageTurn, saveOrder, manage}: Props) {
+export function ObjectBook({title, items, current, urls, poseFor, saving, close, select, onPageTurn, saveOrder, saveDetails, manage}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const contentsToggle = useRef<HTMLButtonElement>(null);
   const roomHeading = useRef<HTMLParagraphElement>(null);
@@ -248,7 +249,7 @@ export function ObjectBook({title, items, current, urls, poseFor, saving, close,
                 return <div className={styles.pageSlot} key={side}>
                   <BookPage key={item?.id ?? side} item={item} index={spread + offset} side={side}
                     current={item?.id === (active ? current.id : turn?.id)} urls={urls}
-                    pose={item ? poseFor(item.id) : undefined} saving={saving || !!turn} manage={manage} captures={captures}/>
+                    pose={item ? poseFor(item.id) : undefined} saving={saving || !!turn} saveDetails={saveDetails} manage={manage} captures={captures}/>
                   {active && edge(side, side === "left" ? previous : next)}
                 </div>;
               })}

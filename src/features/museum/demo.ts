@@ -1,4 +1,4 @@
-import type { Details, Museum } from "./store";
+import type { Details, Museum, Placement } from "./store";
 
 const letter: Details = {
   name: "The Letter B",
@@ -47,7 +47,32 @@ export function refreshCuratedDetails(collection: Museum): Museum {
   })};
 }
 
-export const curatedCollection: Museum = {
+const additions = [
+  {id:"dinosaur", name:"Paper Dinosaur", slot:1, yaw:288, size:114},
+  {id:"plush", name:"Yellow Plush", slot:2, yaw:0, size:116},
+  {id:"train", name:"CRH-380A Train", slot:9, yaw:12, size:145},
+  {id:"cupcake", name:"Cupcake Piggy Bank", slot:10, yaw:0, size:108},
+];
+
+// Merge once into older curated displays. Subsequent removals stay removed.
+export function expandCurated(collection: Museum): Museum {
+  if (collection.curatedVersion) return collection;
+  const items = [...collection.items];
+  const placements = [...collection.placements];
+  for (const {id, name, slot, yaw, size} of additions) {
+    if (items.some(item => item.id === id)) continue;
+    items.push({id, name, model: `/exhibits/${id}.glb`, date:"", location:"", tags:"", story:"", gratitude:""});
+    const pose = {yaw, tilt:0, size};
+    const available = (candidate: number) => !placements.some((p: Placement) =>
+      p.slot === candidate || (Math.floor((p.slot % 12)/4) === Math.floor(candidate/4) &&
+        Math.abs((p.position?.x ?? (p.slot % 4 - 1.5)*2.05) - (candidate % 4 - 1.5)*2.05) < 1.85));
+    const target = [slot, ...Array.from({length:12}, (_, i) => i)].find(available);
+    if (target !== undefined) placements.push({objectId:id, slot:target, pose});
+  }
+  return {...collection, curatedVersion:1, items, placements};
+}
+
+export const curatedCollection: Museum = expandCurated({
   title: "Curated Space",
   items: [
     {id: "letter-b", model: "/exhibits/letter-b.glb", ...letter},
@@ -57,7 +82,7 @@ export const curatedCollection: Museum = {
     {objectId: "letter-b", slot: 5, pose: {yaw: 273, tilt: 0, size: 116}},
     {objectId: "money-plant", slot: 6, pose: {yaw: 277, tilt: 0, size: 119}},
   ],
-};
+});
 
 export type SpaceId = "curated" | "empty" | "previous";
 export const emptyCollection: Museum = {title: "Empty Space", items: [], placements: []};

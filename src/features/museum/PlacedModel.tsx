@@ -8,9 +8,12 @@ import { SoftShadow } from "./surface";
 export function useFittedModel(url: string, pose: Pose, unit = 1) {
   const {scene} = useGLTF(url);
   const instance = useMemo(() => clone(scene), [scene]);
-  const measure = useCallback((next: Pose) => fit(rotatedBounds(scene, next.yaw, next.tilt), next.size, unit), [scene, unit]);
+
   const {yaw, tilt, size} = pose;
   const bounds = useMemo(() => rotatedBounds(scene, yaw, tilt), [scene, yaw, tilt]);
+  const measure = useCallback((next:Pose)=>fit(
+    next.yaw===yaw && next.tilt===tilt ? bounds : rotatedBounds(scene,next.yaw,next.tilt),next.size,unit
+  ),[bounds,scene,unit,yaw,tilt]);
   const fitted = useMemo(() => fit(bounds, size, unit), [bounds, size, unit]);
 
   return {instance, measure, fitted};

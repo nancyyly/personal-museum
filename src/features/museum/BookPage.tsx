@@ -1,7 +1,8 @@
 import dynamic from "next/dynamic";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { PreviewBoundary } from "../studio/Studio";
-import type { Exhibit, Pose } from "./store";
+import StoryForm from "./StoryForm";
+import type { SaveDetails, Exhibit, Pose } from "./store";
 import styles from "./ObjectBook.module.css";
 
 const Viewer = dynamic(() => import("../studio/Viewer"), {ssr: false});
@@ -19,17 +20,20 @@ function collectedDate(value?: string) {
 
 export type PageCapture = () => string;
 
-export function BookPage({item, index, current, urls, pose, saving, manage, captures, side}: {
+export function BookPage({item, index, current, urls, pose, saving, saveDetails, manage, captures, side}: {
   item?: Exhibit;
   index: number;
   current: boolean;
   urls: Record<string, string>;
   pose?: Pose;
   saving: boolean;
+  saveDetails: SaveDetails;
   manage: (id: string) => void;
   captures: Map<string, PageCapture>;
   side: "left" | "right";
 }) {
+  const editor = useRef<HTMLDialogElement>(null);
+  const [failed, setFailed] = useState(false);
   const surface = useRef<HTMLCanvasElement>(null);
   const id = item?.id;
   const registerCapture = useCallback((capture: Capture | null) => {
@@ -49,6 +53,12 @@ export function BookPage({item, index, current, urls, pose, saving, manage, capt
   return <article className={styles.leaf} data-book-page={side} data-selected={current ? "true" : undefined}
     aria-label={current ? `${item.name}, selected object` : item.name}>
     <div className={styles.pageTop}><span>{current ? "Selected object" : "Collection record"}</span>
+      <button type="button" className={styles.edit} disabled={saving} aria-label={`Edit details for ${item.name}`}
+        onClick={() => {
+          setFailed(false);
+          editor.current?.showModal();
+          editor.current?.querySelector("input")?.focus();
+        }}>Edit details</button>
       <span>{String(index + 1).padStart(2, "0")}</span></div>
     <div className={styles.pageHeader}>
       <figure className={styles.plate}>
@@ -74,5 +84,17 @@ export function BookPage({item, index, current, urls, pose, saving, manage, capt
     {item.story && <div className={styles.memory}><h3>Story</h3><p>{item.story}</p></div>}
     {item.gratitude && <div className={styles.memory}><h3>Gratitude</h3><blockquote>{item.gratitude}</blockquote></div>}
     <button className={styles.manage} onClick={() => manage(item.id)} disabled={saving}>Manage object ↗</button>
+    <dialog ref={editor} className={styles.editor} aria-label={`Edit ${item.name}`}
+      onKeyDown={e => e.stopPropagation()}
+      onCancel={e => {e.stopPropagation(); if (saving) e.preventDefault();}}
+      onClose={e => e.currentTarget.querySelector("form")?.reset()}>
+      {failed && <p role="alert">Could not save. Check browser storage and try again.</p>}
+      <StoryForm item={item} saving={saving} cancel={() => editor.current?.close()}
+        onSave={async details => {
+          setFailed(false);
+          if (await saveDetails(item.id, details)) editor.current?.close();
+          else setFailed(true);
+        }}/>
+    </dialog>
   </article>;
 }

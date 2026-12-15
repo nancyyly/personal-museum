@@ -1,8 +1,8 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 import { MathUtils, PerspectiveCamera, Plane, Raycaster, Vector2, Vector3, type Group, type Mesh } from "three";
-import { nearestClearPosition, positionOf, rowOf, nudge, freeSlot, surfaceOf, type Footprint, type ShelfPosition } from "./shelfPlacement";
-import { type Placement, type Pose } from "./store";
+import { nearestClearPosition, positionOf, rowOf, nudge, freeSlot, rotateDrag, wheelIntent, surfaceOf, type Footprint, type ShelfPosition } from "./shelfPlacement";
+import { upright, type Placement, type Pose } from "./store";
 
 export const defaultShelfAngle = .17;
 const yawLimit = .27;
@@ -12,7 +12,8 @@ export type ShelfPiece = {
   root: Group;
   hit: Mesh;
   extent: Footprint;
-  measure: (pose: Pose) => {extent: Footprint};
+  measure: (pose: Pose) => {extent: Footprint;maxSize:number};
+  setLive: (pose?:Pose)=>void;
 };
 
 export type ShelfControls = {
@@ -27,6 +28,7 @@ export type ShelfInteractionProps = {
   placements: Placement[];
   commands: RefObject<ShelfControls | null>;
   onOpen: (id: string) => void;
+  onOverflow: (ids:string[])=>void;
   onHover: (id:string)=>void;
   onPinch: (id:string,size:number,stage:"move"|"save"|"cancel")=>void;
   focusId: string;
@@ -34,7 +36,7 @@ export type ShelfInteractionProps = {
   onHandling: (handling: boolean) => void;
   onContact: () => void;
   onSlot: (slot: number) => void;
-  onCommit: (placement: Placement[]) => Promise<boolean>;
+  onCommit: (placement: Placement[],automatic?:boolean) => Promise<boolean>;
 };
 
 function center(piece: ShelfPiece): ShelfPosition {
@@ -57,11 +59,13 @@ type Gesture = {
   x: number;
   y: number;
   yaw: number;
+  lastRotationX?: number;
   moved: boolean;
   sounded: boolean;
   piece?: ShelfPiece;
   start?: ShelfPosition;
   slot?: number;
+  pose?:Pose;
   origin?: Map<string,ShelfPosition>;
   grabOffset?: Vector2;
 };
@@ -74,7 +78,8 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
       const piece=registry.get(id);
       if(!piece || latest.current.busy || latest.current.arranging) return;
       const start=center(piece);
-      const extent=piece.measure(pose).extent;
+      const {extent,maxSize}=piece.measure(pose);
+      pose={...pose,size:Math.min(maxSize,pose.size)};
       const position=nearestClearPosition(start,extent,rowObstacles(registry,piece));
       if(!position || Math.hypot(position.x-start.x,position.z-start.z)>.18) return;
       return {...piece.placement,position,pose};
@@ -99,21 +104,33 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
       const piece = registry.get(placement.objectId);
       return piece ? [piece] : [];
     }).sort((a, b) => Number(!!b.placement.position) - Number(!!a.placement.position));
-    const placed = new Map<string, ShelfPiece>();
+    const rows: {position:ShelfPosition;extent:Footprint}[][]=[[],[],[]];
+    const occupied=props.placements.map(p=>p.slot);
+    const overflow:string[]=[];
+    const changes=new Map<string,Placement>();
     for (const piece of pieces) {
-      const preferred = positionOf(piece.placement);
-      const position = nearestClearPosition(preferred, piece.extent, rowObstacles(placed, piece));
-      if (!position) {
-        for (const sameRow of pieces) {
-          if (rowOf(sameRow.placement.slot) === rowOf(piece.placement.slot)) {
-            put(sameRow, positionOf({slot: sameRow.placement.slot}));
-            placed.set(sameRow.placement.objectId, sameRow);
-          }
-        }
-      } else if (!placed.has(piece.placement.objectId)) {
-        put(piece, position);
-        placed.set(piece.placement.objectId, piece);
+      const placement=piece.placement;
+      const row=rowOf(placement.slot);
+      const preferred=positionOf(placement);
+      piece.root.visible=false;
+      for(const target of [row,(row+1)%3,(row+2)%3]){
+        const position=nearestClearPosition(preferred,piece.extent,rows[target]);
+        if(!position) continue;
+        const slot=target===row?placement.slot:freeSlot(target,occupied);
+        occupied.push(slot);
+        put(piece,position,slot);
+        piece.root.visible=true;
+        rows[target].push({position,extent:piece.extent});
+        if(slot!==placement.slot || Math.hypot(position.x-preferred.x,position.z-preferred.z)>.00001)
+          changes.set(placement.objectId,{...placement,position,slot});
+        break;
       }
+      if(!piece.root.visible) overflow.push(placement.objectId);
+    }
+    const current=latest.current;
+    if(!current.arranging && !current.busy && pieces.length===current.placements.length){
+      if(overflow.length) current.onOverflow(overflow);
+      else if(changes.size) void current.onCommit(current.placements.map(p=>changes.get(p.objectId)??p),true);
     }
     get().invalidate();
   }, [get, props.placements, registry]);
@@ -162,7 +179,7 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
       invalidate();
     }
 
-    function aim(event: PointerEvent, offset?: Vector2) {
+    function aim(event: Pick<MouseEvent,"clientX"|"clientY">, offset?: Vector2) {
       const rect = canvas.getBoundingClientRect();
       const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       const y = 1 - ((event.clientY - rect.top) / rect.height) * 2;
@@ -170,18 +187,96 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
       raycaster.setFromCamera(pointer, get().camera);
     }
 
-    function hitPiece(event: PointerEvent) {
+    function hitPiece(event: Pick<MouseEvent,"clientX"|"clientY">) {
       aim(event);
       const hit = raycaster.intersectObjects([...registry.values()].map(piece => piece.hit), false)[0];
       return hit && registry.get(hit.object.userData.objectId);
     }
 
+    // Coalesce inertial wheel events into one save and one undo step.
+    let wheelTimer=0;
+    let safariScale=0;
+    let safariPoint={clientX:0,clientY:0};
+    function endWheel(){
+      window.clearTimeout(wheelTimer);
+      if(gesture?.pointer===-1) finish(true);
+    }
+    function transform(event:Pick<MouseEvent,"clientX"|"clientY"|"preventDefault">, factor:number, degrees:number) {
+      const current=latest.current;
+      if(current.busy || current.arranging || current.clean || pinch) return;
+      const piece=gesture?.piece ?? registry.get(hover) ?? hitPiece(event);
+      if(!piece || (gesture && !gesture.piece)) return;
+      event.preventDefault();
+      if(!gesture){
+        gesture={pointer:-1,x:event.clientX,y:event.clientY,yaw:angle.current,
+          moved:false,sounded:false,piece,start:center(piece),slot:piece.placement.slot,
+          origin:new Map([...registry].map(([id,obj])=>[id,center(obj)]))};
+      }
+      if(!gesture.moved) {
+        current.onHandling(true);
+        clearHover();
+      }
+      gesture.moved=true;
+      if(gesture.pointer===-1){
+        window.clearTimeout(wheelTimer);
+        wheelTimer=window.setTimeout(endWheel,220);
+      }
+      const before=gesture.pose??piece.placement.pose??upright;
+      const pose={...before,yaw:((before.yaw+degrees)%360+360)%360,
+        size:Math.max(1,before.size*factor)};
+      const measured=piece.measure(pose);
+      pose.size=Math.min(pose.size,measured.maxSize);
+      const neighbors=[...registry.values()].filter(other=>
+        other.placement.objectId!==piece.placement.objectId &&
+        rowOf(other.placement.slot)===rowOf(gesture!.slot!));
+      const obstacles=neighbors.map(o=>({position:center(o),extent:o.extent}));
+      const start=center(piece);
+      const candidate=nearestClearPosition(start,measured.extent,obstacles);
+      if(!candidate || Math.hypot(candidate.x-start.x,candidate.z-start.z)>.12){
+        if(!gesture.sounded){current.onContact();gesture.sounded=true;}
+        return;
+      }
+      gesture.pose=pose;
+      // Keep the collision footprint current even between two React frames.
+      gesture.piece={...piece,extent:measured.extent};
+      piece.setLive(pose);
+      put(piece,candidate,gesture.slot);
+      invalidate();
+    }
+    function wheel(event:WheelEvent){
+      // Only suppress duplicate pinch events. WebKit may also send horizontal wheel events.
+      if(safariScale && event.ctrlKey) return;
+      const intent=wheelIntent(event.deltaX,event.deltaY,event.ctrlKey);
+      if(intent) transform(event,intent.factor,intent.degrees);
+    }
+    function safari(event:Event){
+      const e=event as MouseEvent & {scale:number};
+      if(e.type==="gestureend"){
+        if(safariScale) {e.preventDefault();endWheel();}
+        safariScale=0;
+        return;
+      }
+      if(e.type==="gesturestart"){
+        safariScale=0;
+        if(latest.current.clean || latest.current.arranging || (!gesture?.piece && !hitPiece(e))) return;
+        safariScale=e.scale||1;
+        safariPoint={clientX:e.clientX,clientY:e.clientY};
+        e.preventDefault();
+      } else if(safariScale && e.scale>0 && e.scale!==safariScale){
+        transform({...safariPoint,preventDefault:()=>e.preventDefault()},e.scale/safariScale,0);
+        e.preventDefault();
+        safariScale=e.scale;
+      }
+    }
+
     function down(event: PointerEvent) {
+      if(gesture?.pointer===-1){endWheel();return;}
       const current = latest.current;
       if (event.button !== 0 || current.busy || pinch) return;
       if(event.pointerType==="touch"){
         touches.set(event.pointerId,new Vector2(event.clientX,event.clientY));
         if(touches.size===2 && gesture?.piece && !current.arranging){
+          gesture.piece.setLive(undefined);
           const {piece}=gesture;
           restore(gesture);
           pinch={id:piece.placement.objectId,distance:separation(),size:piece.placement.pose?.size??100};
@@ -227,6 +322,9 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
       const dx = event.clientX - gesture.x;
       if (!gesture.moved && Math.hypot(dx, event.clientY - gesture.y) < 6) return;
       if (!gesture.moved && gesture.piece && !current.arranging) {
+        if (rotateDrag(event.pointerType, event.shiftKey, dx, event.clientY - gesture.y)) {
+          gesture.lastRotationX = gesture.x;
+        }
         current.onEdit(gesture.piece.placement.objectId);
         current.onHandling(true);
       }
@@ -236,6 +334,13 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
       if (gesture.piece) {
         const {piece,start,origin,slot}=gesture;
         if (current.arranging || !start || !origin || slot===undefined) return;
+        // Lock the intent for this drag, including reversals and pointer capture.
+        if (gesture.lastRotationX !== undefined) {
+          const delta = event.clientX - gesture.lastRotationX;
+          gesture.lastRotationX = event.clientX;
+          if (delta) transform(event, 1, delta * 1.4);
+          return;
+        }
         aim(event,gesture.grabOffset);
         // Project onto a vertical plane so moving up and down changes rows
         // even when the camera is nearly level with a board.
@@ -243,7 +348,7 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
         if(!raycaster.ray.intersectPlane(board,point)) return;
         const row=Math.abs(point.y-surfaceOf(slot))<.99 ? rowOf(slot)
           : MathUtils.clamp(Math.round((surfaceOf(0)-point.y)/1.8),0,2);
-        const neighbors=[...registry.values()].filter(o=>o!==piece && rowOf(o.placement.slot)===row);
+        const neighbors=[...registry.values()].filter(o=>o.placement.objectId!==piece.placement.objectId && rowOf(o.placement.slot)===row);
         const obstacles=neighbors.map(o=>({position:center(o),extent:o.extent}));
         let contact=false;
         let hit: ShelfPiece|undefined;
@@ -287,13 +392,14 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
       if (!gesture) return;
       const ended = gesture;
       gesture = undefined;
-      if (canvas.hasPointerCapture(ended.pointer)) canvas.releasePointerCapture(ended.pointer);
+      if (ended.pointer!==-1 && canvas.hasPointerCapture(ended.pointer)) canvas.releasePointerCapture(ended.pointer);
       canvas.style.cursor = "";
       const current = latest.current;
       const {piece, start, moved} = ended;
       if (!piece || !start) return;
       if (moved && !current.arranging) current.onHandling(false);
       if (!released) {
+        piece.setLive(undefined);
         restore(ended);
       } else if (moved && !current.arranging) {
         const next=current.placements.map(p=>{
@@ -301,12 +407,17 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
           const before=ended.origin?.get(p.objectId);
           if(!object || !before) return p;
           const position=center(object);
-          const slot=object===piece ? ended.slot??p.slot : p.slot;
+          const dragging=p.objectId===piece.placement.objectId;
+          const slot=dragging ? ended.slot??p.slot : p.slot;
+          if(dragging && ended.pose) return {...p,slot,position,pose:ended.pose};
           if(slot===p.slot && Math.hypot(position.x-before.x,position.z-before.z)<.00001) return p;
           return {...p,slot,position};
         });
         if(next.some((p,i)=>p!==current.placements[i])) {
-          void current.onCommit(next).then(saved=>{if(!saved) restore(ended);});
+          void current.onCommit(next).then(saved=>{
+            if(!saved) restore(ended);
+            piece.setLive(undefined);
+          });
         }
       } else if (!moved) {
         if (current.arranging) current.onSlot(piece.placement.slot);
@@ -329,6 +440,7 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
       }
     };
     const cancel = () => {
+      safariScale=0;
       touches.clear();
       if(pinch){
         latest.current.onPinch(pinch.id,0,"cancel");
@@ -340,6 +452,9 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
     const cancelPointer = (event: PointerEvent) => {
       if (event.pointerId === gesture?.pointer || touches.has(event.pointerId)) cancel();
     };
+    canvas.addEventListener("wheel",wheel,{passive:false,capture:true});
+    const safariEvents=["gesturestart","gesturechange","gestureend"];
+    safariEvents.forEach(type=>canvas.addEventListener(type,safari,{passive:false}));
     canvas.addEventListener("pointerleave",clearHover);
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("pointermove", move);
@@ -349,6 +464,9 @@ export function ShelfInteraction({registry, ...props}: ShelfInteractionProps & {
     window.addEventListener("blur", cancel);
     return () => {
       cancel();
+      window.clearTimeout(wheelTimer);
+      canvas.removeEventListener("wheel",wheel,true);
+      safariEvents.forEach(type=>canvas.removeEventListener(type,safari));
       canvas.removeEventListener("pointerleave",clearHover);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
