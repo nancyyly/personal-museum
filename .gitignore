@@ -15,3 +15,13 @@ next-env.d.ts
 secrets/
 credentials*.json
 .npmrc
+
+# Local reference photos, generated models and handoff archives
+/*.png
+*.glb
+/PersonalMuseum-Handoff.zip
+
+# Curated display copies only
+!/public/exhibits/*.glb
+
+/PersonalMuseum-Winnie-6Objects.zip
