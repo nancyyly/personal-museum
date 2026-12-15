@@ -159,9 +159,7 @@ function Space({id, enabled}: {id: SpaceId; enabled: boolean}) {
       saveLayout={() => layout && save({...museum, placements: layout}, () => {setLayout(null); setSource(null);})}
       cancelLayout={() => {setLayout(null); setSource(null);}}
       source={source} pick={pick}
-      commit={placement => save({...museum, placements: museum.placements.map(item =>
-        item.objectId === placement.objectId ? placement : item,
-      )})}
+      commit={placements => save({...museum, placements})}
     /> : <div className="museum-workspace">
     {!ready ? <p>Opening museum…</p> : item ? <>
       <button onClick={()=>navigate(tab)}>← Back to {tab}</button>

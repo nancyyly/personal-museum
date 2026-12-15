@@ -1,5 +1,11 @@
 # Personal Museum
 
+## Lyra · Shelf Studio
+
+从 Winnie 的 `4cf22b7` 建立独立分支 `lyra/shelf-studio`。打开 **Curated Space**，悬停看名称，点击展开便条。左右拖动 ↻ 旋转，上下拖动 ↗ 缩放。双击或点 Read more 阅读藏品册。直接拖动物品可以跨层，目标层满时用设置里的 Move between shelves 交换位置。按 Esc 或点 × 收起便条。
+
+在 Node.js 24 或更新版本运行 `node --test tests/shelf.test.mjs` 验证摆放约束。用不同端口预览会看到独立的本地收藏。
+
 Personal Museum 是 Lyra 和 Winnie 为 Tripo AI Hackathon 开发的个人数字博物馆。用户可以把纪念物的照片生成带贴图的 3D 模型，写下物品背后的故事，再把它摆上自己的木质展示架。感谢语可选。
 
 **接手项目请先读 [HANDOFF.md](HANDOFF.md)**，其中包含版本记录、验证情况、代码入口、待办和协作方式。

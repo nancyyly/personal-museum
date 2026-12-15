@@ -103,3 +103,27 @@ export function nearestClearPosition(desired: ShelfPosition, extent: Footprint, 
   }
   return nearest;
 }
+
+// Sweep again after pushing the first neighbor. A blocked neighbor never
+// transfers motion through another object. Limit displacement per gesture.
+export function nudge(start: ShelfPosition, desired: ShelfPosition, extent: Footprint,
+  obstacles: Obstacle[], originals: ShelfPosition[]) {
+  const stop = slideOnShelf(start, desired, extent, obstacles);
+  if (!stop.contact) return {...stop, pushed: -1, neighbor: undefined};
+  const direction = Math.sign(desired.x - start.x);
+  const index = obstacles.findIndex(o =>
+    Math.abs(o.position.x-stop.position.x-direction*halfGap(extent,o.extent,"x")) < .0001 &&
+    Math.abs(o.position.z-stop.position.z) <= halfGap(extent,o.extent,"z")+tolerance);
+  if (!direction || index < 0) return {...stop, pushed: -1, neighbor: undefined};
+  const other = obstacles[index];
+  const distance = Math.min(Math.abs(desired.x-stop.position.x),
+    Math.max(0,.22-direction*(other.position.x-originals[index].x)));
+  const goal = {...other.position,x:other.position.x+direction*distance};
+  const neighbor = slideOnShelf(other.position,goal,other.extent,obstacles.filter(o=>o!==other)).position;
+  const shifted = obstacles.map((o,i)=>i===index?{...o,position:neighbor}:o);
+  return {position:slideOnShelf(start,desired,extent,shifted).position,contact:true,pushed:index,neighbor};
+}
+
+export function freeSlot(row: number, occupied: number[]) {
+  return [0,1,2,3].map(column=>row*4+column).find(slot=>!occupied.includes(slot));
+}

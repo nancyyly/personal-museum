@@ -34,3 +34,7 @@ Implemented browser-local pose editing at collection and in details, plus draft 
 ### Hackathon gallery
 
 The My Museum picker opens Curated Space or Empty Space. The curated shelf uses the letter B and plush money tree with notes. The separate import space starts empty and saves imports and layout locally. Existing browser collections are available through their own entry. Both spaces support board-constrained drag, yaw adjustments, an open collection book with a 360-degree model viewer and per-space page order, shelf camera restoration, and clean recording. The book uses two object records per spread and supports reversible edge and corner drag with animated paper curl. The book cover remains future work. Gallery action sounds have a mute setting. Account, cloud and friends features remain queued after the hackathon demo.
+
+### Lyra shelf interaction pass
+
+Based on Winnie’s winnie/handoff at 4cf22b7. The lyra/shelf-studio branch adds shelf notes, gesture controls and bounded pushes. Free movement between boards coexists with the existing slot swap panel. Test touch gestures and desktop pointer behavior on actual devices before recording. No change to paid generation or account configuration.

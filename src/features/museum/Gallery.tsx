@@ -4,7 +4,8 @@ import { PreviewBoundary } from "../studio/Studio";
 import { useGallerySound } from "./gallerySound";
 import type { ShelfControls } from "./ShelfInteraction";
 import { ObjectBook, orderedExhibits } from "./ObjectBook";
-import type { Exhibit, Placement, Pose } from "./store";
+import { ShelfNote } from "./ShelfNote";
+import { upright, type Exhibit, type Placement, type Pose } from "./store";
 
 const Shelf = dynamic(() => import("./Shelf"), {ssr: false});
 
@@ -28,7 +29,7 @@ type Props = {
   cancelLayout: () => void;
   source: number | null;
   pick: (slot: number) => void;
-  commit: (placement: Placement) => Promise<boolean>;
+  commit: (placements: Placement[]) => Promise<boolean>;
 };
 
 export function Gallery({
@@ -37,6 +38,11 @@ export function Gallery({
 }: Props) {
   const [view, setView] = useState({angle: .17});
   const [target, setTarget] = useState("");
+  const [hover,setHover]=useState("");
+  const [draft,setDraft]=useState<Placement|null>(null);
+  const pending=useRef<Placement|null>(null);
+  const lastTap=useRef({id:"",time:0});
+  const hoverTimer=useRef(0);
   const [leaf, setLeaf] = useState("");
   const [panel, setPanel] = useState<"settings" | "objects" | null>(null);
   const [clean, setClean] = useState(false);
@@ -54,7 +60,39 @@ export function Gallery({
     const note = notes.find(item => item.id === spot.objectId);
     return note ? [note] : [];
   });
-  const active = shown.find(note => note.id === target);
+  const active = shown.find(note => note.id === (target||hover));
+  const pose = draft?.pose ?? placements.find(p=>p.objectId===target)?.pose ?? upright;
+  function hoverPiece(id:string) {
+    window.clearTimeout(hoverTimer.current);
+    if(!id) setHover("");
+    else hoverTimer.current=window.setTimeout(()=>setHover(id),220);
+  }
+  function closeNote(){
+    setTarget("");hoverPiece("");
+    lastTap.current={id:"",time:0};
+  }
+  function selectPiece(id:string){
+    const time=performance.now();
+    if(lastTap.current.id===id && time-lastTap.current.time<380) openBook(id);
+    else {setTarget(id);play("note");}
+    lastTap.current={id,time};
+  }
+  function previewPose(id:string,value:Pose) {
+    const next=commands.current?.adjust(id,value);
+    if(!next) {
+      if(!contact) showContact();
+      return;
+    }
+    pending.current=next;
+    setDraft(next);
+  }
+  function finishPose(save:boolean) {
+    const next=pending.current;
+    pending.current=null;
+    if(next && save) {
+      void commit(placements.map(p=>p.objectId===next.objectId?next:p)).finally(()=>setDraft(null));
+    } else setDraft(null);
+  }
   const bookItems = orderedExhibits(notes, bookOrder);
   const current = bookItems.find(item => item.id === leaf);
 
@@ -77,7 +115,7 @@ export function Gallery({
     contactTimer.current = window.setTimeout(() => setContact(false), 650);
   }
 
-  useEffect(() => () => window.clearTimeout(contactTimer.current), []);
+  useEffect(() => () => {window.clearTimeout(contactTimer.current);window.clearTimeout(hoverTimer.current);}, []);
 
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
@@ -87,6 +125,7 @@ export function Gallery({
         setPanel(null);
         (panel === "settings" ? settingsButton : objectsButton).current?.focus();
       } else if (layoutEditing && !saving) cancelLayout();
+      else {setTarget("");setHover("");}
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
@@ -104,13 +143,22 @@ export function Gallery({
   return <section className="gallery" data-clean={clean} data-contact={contact} aria-label={`${title} gallery`}>
     <div className="gallery-stage" data-testid="shelf-stage">
       <PreviewBoundary>
-        <Shelf placements={placements} urls={urls} names={names} view={view} commands={commands}
+        <Shelf focusId={active?.id??""} onHover={hoverPiece}
+          onPinch={(id,size,stage)=>{
+            if(stage==="move") previewPose(id,{...(placements.find(p=>p.objectId===id)?.pose??upright),size:Math.min(130,Math.max(50,size))});
+            else finishPose(stage==="save");
+          }}
+          placements={draft?placements.map(p=>p.objectId===draft.objectId?draft:p):placements} urls={urls} names={names} view={view} commands={commands}
           clean={clean} busy={!ready || saving} arranging={layoutEditing} source={source}
-          onOpen={openBook} onEdit={id => setTarget(id)} onContact={showContact}
+          onOpen={selectPiece} onEdit={id => id?setTarget(id):closeNote()} onContact={showContact}
           onSlot={pick} onCommit={commit} onHandling={setHandling}/>
       </PreviewBoundary>
     </div>
 
+    {active && !handling && !panel && !layoutEditing && !clean && !current &&
+      <ShelfNote key={active.id} item={active} expanded={!!target} disabled={saving}
+        pose={pose} close={closeNote} read={()=>openBook(active.id)}
+        adjust={value=>previewPose(active.id,value)} finish={finishPose}/>}
     <div className="gallery-header" ref={toolbar}>
       <div className="space-breadcrumb">
         <a className="space-back" href="#"><span aria-hidden="true">←</span> My Museum</a>
@@ -130,7 +178,7 @@ export function Gallery({
         <button onClick={() => {setView({angle: 0}); setPanel(null);}}>Front view</button>
         <button onClick={() => {setClean(true); setPanel(null);}} disabled={layoutEditing}>Clean view</button>
         <button onClick={library} disabled={!ready || saving}>Object Library</button>
-        {shown.length > 0 && <button disabled={!ready || saving || layoutEditing} onClick={() => {setPanel(null); editLayout();}}>Move between shelves</button>}
+        {shown.length > 0 && <button disabled={!ready || saving || layoutEditing} onClick={() => {setPanel(null); closeNote(); editLayout();}}>Move between shelves</button>}
         {rename && <button onClick={rename} disabled={!ready || saving}>Rename museum</button>}
       </section>}
       {panel === "objects" && <section id="gallery-objects" className="gallery-popover" aria-label="Objects on display">
@@ -150,18 +198,11 @@ export function Gallery({
         <button disabled={saving} onClick={saveLayout}>Save layout</button>
         <button disabled={saving} onClick={cancelLayout}>Cancel</button>
       </div> : <>
-        <div className="gallery-interaction-hint" aria-live="polite">
-          {contact ? "Another object is in the way" : "Drag an object to move it · Drag the room to look around"}
-        </div>
-        {active && <div className="gallery-rotate" role="group" aria-label={`Rotate ${active.name}`}>
-          <button type="button" aria-label="Rotate left 15 degrees" disabled={saving || handling} onClick={() => commands.current?.rotate(active.id, -15)}>↶</button>
-          <span title={active.name}>{active.name}</span>
-          <button type="button" aria-label="Rotate right 15 degrees" disabled={saving || handling} onClick={() => commands.current?.rotate(active.id, 15)}>↷</button>
-        </div>}
+        {contact && <div role="status" className="sr-only">Shelf boundary reached</div>}
         <div className="gallery-views" role="group" aria-label="Gallery view">
           <button type="button" aria-pressed={!current} onClick={closeBook}>Shelf view</button>
           <button type="button" ref={objectButton} aria-pressed={!!current} disabled={!bookItems.length}
-            onClick={() => {if (bookItems.length) openBook(bookItems[0].id);}}>
+            onClick={() => {if (bookItems.length) openBook(target||bookItems[0].id);}}>
             Object view
           </button>
         </div>
