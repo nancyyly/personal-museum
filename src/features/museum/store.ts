@@ -10,7 +10,7 @@ export type Details = {
 };
 export type SaveDetails = (id: string, details: Details) => Promise<boolean>;
 export type Exhibit = Details & { id: string; model: Blob | string; photo?: Blob; collectedAt?: string };
-export type Pose = { yaw: number; tilt: number; size: number };
+export type Pose = { yaw: number; tilt: number; size: number; tint?: string };
 export const upright: Pose = { yaw: 0, tilt: 0, size: 100 };
 export type Placement = { objectId: string; slot: number; pose?: Pose; position?: ShelfPosition };
 export type Museum = { curatedVersion?: number; title: string; items: Exhibit[]; placements: Placement[]; bookOrder?: string[]; storedPoses?: Record<string,Pose> };
@@ -52,18 +52,18 @@ export function move(slots: Placement[], from: number, to: number): Placement[] 
 }
 
 // Keep imports as binary blobs and bundled exhibits as static URLs.
-type CollectionKey = "museum" | "space:curated" | "space:empty";
+type CollectionKey = "museum" | "space:curated" | "space:empty" | `space:custom-${string}`;
 
-export function storage(key: CollectionKey, next?: Museum, fallback = initial): Promise<Museum> {
+export function storage(key: CollectionKey, next?: Museum | null, fallback = initial): Promise<Museum> {
   return new Promise((resolve,reject)=>{
     const request = indexedDB.open("personal-museum",1);
     request.onupgradeneeded = ()=>request.result.createObjectStore("collection");
     request.onerror = ()=>reject(request.error);
     request.onsuccess = ()=>{
       const db = request.result;
-      const transaction = db.transaction("collection",next?"readwrite":"readonly");
+      const transaction = db.transaction("collection",next === undefined ? "readonly" : "readwrite");
       const store = transaction.objectStore("collection");
-      const op = next ? store.put(next,key) : store.get(key);
+      const op = next === null ? store.delete(key) : next ? store.put(next,key) : store.get(key);
       transaction.oncomplete = ()=>{ db.close(); resolve(next ?? op.result ?? fallback); };
       transaction.onabort = ()=>{ db.close(); reject(transaction.error); };
     };

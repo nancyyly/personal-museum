@@ -1,34 +1,25 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import { paperStrips, paperSurface, projectStrip, type CurlFrame } from "./bookCurl";
+import { snapshotPaper } from "./paperSnapshot";
 import styles from "./ObjectBook.module.css";
 
 export type TurnDirection = "forward" | "backward";
-export type CurlPainter = (progress: number) => void;
+export type CurlPainter = (frame: CurlFrame) => void;
 
-const count = 16;
-
-function pageCopy(page: HTMLElement, width: number, height: number, poster: string) {
-  const clone = page.cloneNode(true) as HTMLElement;
-  for (const canvas of clone.querySelectorAll("canvas")) {
-    if (canvas.hidden || !poster) {canvas.remove(); continue;}
-    const image = document.createElement("img");
-    image.src = poster;
-    image.alt = "";
-    image.className = styles.frozenModel;
-    canvas.replaceWith(image);
-  }
-  for (const node of clone.querySelectorAll("[id]")) node.removeAttribute("id");
-  Object.assign(clone.style, {width: `${width}px`, height: `${height}px`, margin: "0", position: "absolute", top: "0"});
-  return clone;
+function fillFace(face: HTMLElement, sheet: string, offset: number, width: number, height: number) {
+  face.style.backgroundImage = `url("${sheet}")`;
+  face.style.backgroundSize = `${width}px ${height}px`;
+  face.style.backgroundPosition = `${-offset}px 0`;
 }
 
-export function PaperCurl({direction, start, destination, corner, poster, stage, progress, registerPainter, captureBack}: {
+export function PaperCurl({direction, start, destination, corner, poster, stage, frame, registerPainter, captureBack}: {
   direction: TurnDirection;
   start: number;
   destination: number;
   corner: number;
   poster: string;
   stage: RefObject<HTMLDivElement | null>;
-  progress: RefObject<number>;
+  frame: RefObject<CurlFrame>;
   registerPainter: (paint: CurlPainter | null) => void;
   captureBack: () => string;
 }) {
@@ -44,75 +35,90 @@ export function PaperCurl({direction, start, destination, corner, poster, stage,
     const bookBounds = book.getBoundingClientRect();
     const bounds = oldPage.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
-    const width = bounds.width;
-    const height = bounds.height;
-    const step = width / count;
+    const {width, height} = bounds;
+    const step = width / paperStrips;
     const hinge = (sign === 1 ? bounds.left : bounds.right) - bookBounds.left;
     const top = bounds.top - bookBounds.top;
-    const mobile = window.matchMedia("(max-width: 700px)").matches;
-    const front = pageCopy(oldPage, width, height, poster);
-    const layers = Array.from({length: count}, (_, i) => {
+    const grip = Math.max(0, Math.min(1, corner));
+    const front = snapshotPaper(oldPage, width, height, poster);
+    let reverse = "";
+    const shadow = document.createElement("div");
+    shadow.className = styles.foldShadow;
+    root.append(shadow);
+
+    const layers = Array.from({length: paperStrips}, (_, i) => {
       const segment = document.createElement("div");
       segment.className = styles.paperSegment;
       Object.assign(segment.style, {
-        left: `${hinge - (sign === -1 ? step : 0)}px`, top: `${top}px`,
-        width: `${step + .65}px`, height: `${height}px`,
-        transformOrigin: sign === 1 ? "left center" : "right center",
+        left: `${hinge}px`, top: `${top}px`, width: `${step + .34}px`, height: `${height}px`,
       });
       const frontFace = document.createElement("div");
       frontFace.className = styles.paperFront;
-      const copy = front.cloneNode(true) as HTMLElement;
-      copy.style.left = `${-(sign === 1 ? i : count - i - 1) * step}px`;
-      frontFace.append(copy);
+
       const backFace = document.createElement("div");
       backFace.className = styles.paperBack;
       segment.append(frontFace, backFace);
       root.append(segment);
+      fillFace(frontFace, front, (sign === 1 ? i : paperStrips - i - 1) * step, width, height);
       return {segment, backFace};
     });
-    const shadow = document.createElement("div");
-    shadow.className = styles.foldShadow;
-    root.prepend(shadow);
-    let hasBack = false;
+    let reverseReady = false;
 
-    const paint = (p: number) => {
-      const lift = Math.sin(Math.PI * p);
-      if (!hasBack && (p >= .24 || mobile)) {
+    const paint = (value: CurlFrame) => {
+      const {progress} = value;
+      const lift = Math.sin(Math.PI * progress);
+      if (!reverseReady && progress >= .16) {
         const image = captureBack();
-        if (image || p >= .40) {
-          const reverse = pageCopy(newPage, width, height, image);
+        if (image || progress >= .43) {
+          reverse = snapshotPaper(newPage, width, height, image);
           for (const [i, {backFace}] of layers.entries()) {
-            const copy = reverse.cloneNode(true) as HTMLElement;
-            copy.style.left = `${-(sign === 1 ? count - i - 1 : i) * step}px`;
-            backFace.append(copy);
+            fillFace(backFace, reverse, (sign === 1 ? paperStrips - i - 1 : i) * step, width, height);
           }
-          hasBack = true;
+          reverseReady = true;
         }
       }
-      // Integrate the strip tangents from the fixed spine to the free edge.
-      // The outer strips curl earlier and flatten together as the page lands.
-      let x = 0;
-      let depth = 0;
+      const surface = paperSurface(width, height, grip, value);
+      const row = (points: typeof surface.top) => points.map(point => ({...point, x: sign * point.x}));
+      const upper = row(surface.top);
+      const lower = row(surface.bottom);
+      let crest = 0;
+      let crestDepth = -Infinity;
       for (const [i, {segment}] of layers.entries()) {
-        const u = (i + .5) / count;
-        const angle = Math.PI * p + lift * (u * 1.32 - .47) + .075 * (1 - p) * u * u;
-        const rise = lift * u * u * (corner - .5) * -18;
-        segment.style.transform = `translate3d(${sign * x}px,${rise}px,${depth}px) rotateY(${-sign * angle}rad)`;
-        segment.style.setProperty("--fold-light", String(.16 * lift * Math.abs(Math.sin(angle))));
-        x += Math.cos(angle) * step;
-        depth += Math.sin(angle) * step;
+        const nearTop = upper[i];
+        const farTop = upper[i + 1];
+        const nearBottom = lower[i];
+        const farBottom = lower[i + 1];
+        const back = sign * (farTop.x + farBottom.x - nearTop.x - nearBottom.x) < 0;
+        const leftFirst = (sign === 1) !== back;
+        const transform = projectStrip(leftFirst ?
+          [nearTop, farTop, farBottom, nearBottom] : [farTop, nearTop, nearBottom, farBottom], step, height);
+        segment.style.display = transform ? "" : "none";
+        if (transform) segment.style.transform = transform;
+        segment.dataset.back = String(back);
+        const depth = (nearTop.depth + farTop.depth + nearBottom.depth + farBottom.depth) / 4;
+        if (depth > crestDepth) {crest = i; crestDepth = depth;}
+        segment.style.zIndex = String(1 + Math.round(depth * 5));
+        const crease = 1 - Math.min(1, Math.abs(farTop.x + farBottom.x - nearTop.x - nearBottom.x) / (step * 2));
+        segment.style.setProperty("--fold-light", String(lift * (.035 + .23 * crease)));
       }
-      const edge = hinge + sign * x;
-      shadow.style.cssText = `left:${Math.min(hinge, edge) - 14}px;top:${top}px;height:${height}px;width:${Math.abs(x) + 28}px;opacity:${lift * .48}`;
-      root.dataset.curlProgress = p.toFixed(3);
+
+      const topFold = upper[crest];
+      const bottomFold = lower[crest];
+      const feather = 16 + 47 * lift;
+      const length = Math.hypot(bottomFold.x - topFold.x, bottomFold.y - topFold.y);
+      shadow.style.cssText = `left:${hinge + topFold.x - feather / 2}px;top:${top + topFold.y}px;width:${feather}px;height:${length}px;opacity:${lift * .72};transform:rotate(${Math.atan2(topFold.x - bottomFold.x, bottomFold.y - topFold.y)}rad)`;
+      root.dataset.curlProgress = progress.toFixed(3);
+      root.dataset.curlGrip = `${Math.round(hinge + sign * surface.grip.x)},${Math.round(top + surface.grip.y)}`;
     };
     registerPainter(paint);
-    paint(progress.current);
+    paint(frame.current);
     return () => {
       registerPainter(null);
       root.replaceChildren();
+      URL.revokeObjectURL(front);
+      if (reverse) URL.revokeObjectURL(reverse);
     };
-  }, [direction, start, destination, corner, poster, stage, progress, registerPainter, captureBack]);
+  }, [direction, start, destination, corner, poster, stage, frame, registerPainter, captureBack]);
 
   return <div ref={layer} inert aria-hidden="true" className={styles.paperCurl} data-paper-curl={direction}/>;
 }

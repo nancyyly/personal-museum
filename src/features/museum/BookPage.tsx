@@ -1,12 +1,11 @@
 import dynamic from "next/dynamic";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { PreviewBoundary } from "../studio/Studio";
 import StoryForm from "./StoryForm";
 import type { SaveDetails, Exhibit, Pose } from "./store";
 import styles from "./ObjectBook.module.css";
 
 const Viewer = dynamic(() => import("../studio/Viewer"), {ssr: false});
-type Capture = (canvas: HTMLCanvasElement) => void;
 
 function collectedDate(value?: string) {
   if (!value) return null;
@@ -18,55 +17,30 @@ function collectedDate(value?: string) {
   }).format(date);
 }
 
-export type PageCapture = () => string;
-
-export function BookPage({item, index, current, urls, pose, saving, saveDetails, manage, captures, side}: {
+export function BookPage({item, current, urls, pose, saving, saveDetails, manage, side}: {
   item?: Exhibit;
-  index: number;
   current: boolean;
   urls: Record<string, string>;
   pose?: Pose;
   saving: boolean;
   saveDetails: SaveDetails;
   manage: (id: string) => void;
-  captures: Map<string, PageCapture>;
   side: "left" | "right";
 }) {
   const editor = useRef<HTMLDialogElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState(false);
-  const surface = useRef<HTMLCanvasElement>(null);
-  const id = item?.id;
-  const registerCapture = useCallback((capture: Capture | null) => {
-    if (!id) return;
-    if (!capture) { captures.delete(id); return; }
-    captures.set(id, () => {
-      const canvas = surface.current;
-      if (!canvas) return "";
-      capture(canvas);
-      return canvas.toDataURL("image/png");
-    });
-  }, [captures, id]);
-
   if (!item) return <div className={styles.leaf} data-book-page={side} aria-hidden="true"/>;
   const added = collectedDate(item.collectedAt);
   const photo = item.photo && urls[item.id + "-photo"];
   return <article className={styles.leaf} data-book-page={side} data-selected={current ? "true" : undefined}
     aria-label={current ? `${item.name}, selected object` : item.name}>
-    <div className={styles.pageTop}><span>{current ? "Selected object" : "Collection record"}</span>
-      <button type="button" className={styles.edit} disabled={saving} aria-label={`Edit details for ${item.name}`}
-        onClick={() => {
-          setFailed(false);
-          editor.current?.showModal();
-          editor.current?.querySelector("input")?.focus();
-        }}>Edit details</button>
-      <span>{String(index + 1).padStart(2, "0")}</span></div>
     <div className={styles.pageHeader}>
       <figure className={styles.plate}>
         <div className={styles.viewer} data-model-viewer role="group" aria-label={`3D view of ${item.name}`}>
           {urls[item.id] && <PreviewBoundary key={item.id}>
-            <Viewer url={urls[item.id]} pose={pose} presentation="folio" registerCapture={registerCapture}/>
+            <Viewer url={urls[item.id]} pose={pose} presentation="folio"/>
           </PreviewBoundary>}
-          <canvas ref={surface} hidden/>
         </div>
         <figcaption>Drag to rotate</figcaption>
       </figure>
@@ -81,13 +55,30 @@ export function BookPage({item, index, current, urls, pose, saving, saveDetails,
         </dl>}
       </div>
     </div>
-    {item.story && <div className={styles.memory}><h3>Story</h3><p>{item.story}</p></div>}
-    {item.gratitude && <div className={styles.memory}><h3>Gratitude</h3><blockquote>{item.gratitude}</blockquote></div>}
-    <button className={styles.manage} onClick={() => manage(item.id)} disabled={saving}>Manage object ↗</button>
+    <div className={styles.memory}>
+      <h3>Story</h3>
+      <p className={item.story ? undefined : styles.empty}>{item.story || "—"}</p>
+    </div>
+    <div className={styles.gratitude}>
+      <h3>Gratitude</h3>
+      <blockquote className={item.gratitude ? undefined : styles.empty}>{item.gratitude || "—"}</blockquote>
+    </div>
+    <footer className={styles.pageFooter}>
+      <button ref={editButton} type="button" className={styles.edit} disabled={saving} aria-label={`Edit details for ${item.name}`}
+        onClick={() => {
+          setFailed(false);
+          editor.current?.showModal();
+          editor.current?.querySelector("input")?.focus();
+        }}>Edit details</button>
+      <button className={styles.manage} onClick={() => manage(item.id)} disabled={saving}>Manage object ↗</button>
+    </footer>
     <dialog ref={editor} className={styles.editor} aria-label={`Edit ${item.name}`}
       onKeyDown={e => e.stopPropagation()}
       onCancel={e => {e.stopPropagation(); if (saving) e.preventDefault();}}
-      onClose={e => e.currentTarget.querySelector("form")?.reset()}>
+      onClose={event => {
+        event.currentTarget.querySelector("form")?.reset();
+        requestAnimationFrame(() => editButton.current?.focus({preventScroll: true}));
+      }}>
       {failed && <p role="alert">Could not save. Check browser storage and try again.</p>}
       <StoryForm item={item} saving={saving} cancel={() => editor.current?.close()}
         onSave={async details => {

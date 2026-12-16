@@ -88,22 +88,52 @@ export async function POST(request: Request) {
     return Response.json({ ticket: existing + "." + sign("task:"+existing, secret) });
   }
   if (request.headers.get("x-confirm") !== "generate") return error("Confirm credit use first.");
-  const type = request.headers.get("content-type");
-  if (type !== "image/png" && type !== "image/jpeg") return error("Choose a PNG or JPEG.");
+  const type = request.headers.get("content-type") ?? "";
   const length = Number(request.headers.get("content-length"));
-  if (!length || length > 4194304) return error("Choose an image up to 4 MB.", 413);
-  const bytes = await request.arrayBuffer();
-  const png = type === "image/png";
-  if (bytes.byteLength !== length || !Buffer.from(bytes).subarray(0, png ? 8 : 3).equals(Buffer.from(png ? "89504e470d0a1a0a" : "ffd8ff","hex"))) return error("Invalid image.");
-  const form = new FormData();
-  form.append("file", new Blob([bytes], { type }), png ? "object.png" : "object.jpg");
+  if (!length || length > 4 * 4194304 + 8192) return error("Choose photos up to 4 MB each.", 413);
+  const views = ["front", "left", "back", "right"] as const;
+  let images: {view: typeof views[number]; blob: Blob}[];
+  let texture = true;
+  let pbr = true;
+  try {
+    if (type.startsWith("multipart/form-data;")) {
+      const form = await request.formData();
+      images = views.flatMap(view => {
+        const blob = form.get(view);
+        return blob instanceof Blob ? [{view, blob}] : [];
+      });
+      texture = form.get("texture") !== "false";
+      pbr = texture && form.get("pbr") !== "false";
+    } else {
+      images = [{view: "front", blob: new Blob([await request.arrayBuffer()], {type})}];
+    }
+    if (images[0]?.view !== "front") return error("Choose a front photo.");
+    for (const {blob} of images) {
+      if (!["image/png", "image/jpeg"].includes(blob.type) || !blob.size || blob.size > 4194304) {
+        return error("Choose PNG or JPEG photos up to 4 MB each.");
+      }
+      const signature = Buffer.from(await blob.slice(0, blob.type === "image/png" ? 8 : 3).arrayBuffer());
+      if (signature.toString("hex") !== (blob.type === "image/png" ? "89504e470d0a1a0a" : "ffd8ff")) {
+        return error("Invalid image.");
+      }
+    }
+  } catch {
+    return error("Unable to read the photos.");
+  }
   let creating = false;
   try {
-    const upload = await tripo("files", key, form);
-    if (!upload.file_token) return error("Upload failed.", 502);
+    const inputs = await Promise.all(images.map(async ({view, blob}) => {
+      const form = new FormData();
+      form.append("file", blob, `${view}.${blob.type === "image/png" ? "png" : "jpg"}`);
+      const upload = await tripo("files", key, form);
+      if (!upload.file_token) throw new Error("Upload failed");
+      return {[view]: upload.file_token};
+    }));
+    const multiview = inputs.length > 1;
     creating = true;
-    const task = await tripo("generation/image-to-model", key, JSON.stringify({
-      input: upload.file_token, model: "v3.5-20261108", texture: true,
+    const task = await tripo(multiview ? "generation/multiview-to-model" : "generation/image-to-model", key, JSON.stringify({
+      ...(multiview ? {inputs} : {input: inputs[0].front}),
+      model: "v3.5-20261108", texture, pbr,
     }));
     if (!task.task_id) throw new Error();
     return Response.json({ ticket: task.task_id + "." + sign("task:"+task.task_id, secret) });

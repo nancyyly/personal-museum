@@ -19,8 +19,8 @@ function Cabinet({reveal}: {reveal: (visible: boolean) => void}) {
     reveal(true);
   }, [get, reveal]);
   return <>
-    <hemisphereLight color="#fff5ed" groundColor="#d2b59d" intensity={2.2}/>
-    <directionalLight position={[-4.2, 7, 8]} color="#fff4e6" intensity={2.68} castShadow
+    <hemisphereLight color="#fff5ed" groundColor="#b99b79" intensity={1.9}/>
+    <directionalLight position={[-4.2, 7, 8]} color="#fff0d8" intensity={2.75} castShadow
       shadow-mapSize={[1024, 1024]} shadow-camera-left={-5.7} shadow-camera-right={5.7}
       shadow-camera-top={5} shadow-camera-bottom={-5} shadow-radius={3} shadow-bias={-.00035} shadow-normalBias={.013}/>
     <directionalLight position={[3.8, 2.2, 6]} color="#fff7ed" intensity={.56}/>
@@ -28,18 +28,18 @@ function Cabinet({reveal}: {reveal: (visible: boolean) => void}) {
       <Lightformer position={[-3, 2.6, 5]} target={[0, 0, 0]} color="#fff0dd" intensity={2.5} scale={[6, 5, 1]}/>
       <Lightformer position={[3.5, .4, 3]} target={[0, 0, 0]} color="#fff8eb" intensity={1.7} scale={[3, 4, 1]}/>
     </Environment>
-    <SoftShadow y={floor} z={-.05} width={11} depth={5.4} opacity={.35}/>
-    <SoftShadow y={floor + .006} z={-.1} width={9.8} depth={2.3} opacity={.3}/>
+    <SoftShadow x={-.42} y={floor} z={-.16} width={12.15} depth={5.85} opacity={.27}/>
+    <SoftShadow y={floor + .006} z={-.1} width={9.85} depth={2.24} opacity={.37}/>
     <RoundedBox args={[8.4, 5.5, .105]} position={[0, 0, -.86]} radius={.027} smoothness={2} receiveShadow>
-      <meshStandardMaterial map={vertical} color="#d4bca7" roughness={.94} envMapIntensity={.42}/>
+      <meshStandardMaterial map={vertical} color="#bea184" roughness={.94} envMapIntensity={.42}/>
     </RoundedBox>
     {[-halfWidth, halfWidth].map(x => <RoundedBox key={x} args={[.2, 5.56, 1.84]} position={[x, 0, 0]}
       radius={.03} smoothness={2} castShadow receiveShadow>
-      <meshStandardMaterial map={vertical} color="#ddc7ae" roughness={.68} envMapIntensity={.42}/>
+      <meshStandardMaterial map={vertical} color="#c4a584" roughness={.79} envMapIntensity={.42}/>
     </RoundedBox>)}
     {boards.map(y => <RoundedBox key={y} args={[8.48, thickness, 1.84]} position={[0, y, 0]}
       radius={.014} smoothness={2} castShadow receiveShadow>
-      <meshStandardMaterial map={wood} color={y === 2.7 ? "#efe0cc" : "#e4d0b8"} roughness={.68} envMapIntensity={.42}/>
+      <meshStandardMaterial map={wood} color={y === 2.7 ? "#dac2a5" : "#ceb393"} roughness={.79} envMapIntensity={.42}/>
     </RoundedBox>)}
     <RoundedBox args={[8.08, .21, 1.65]} position={[0, -2.85, -.03]}
       radius={.025} smoothness={2} castShadow receiveShadow>

@@ -1,5 +1,6 @@
 import { useGLTF } from "@react-three/drei";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { Mesh, MeshStandardMaterial } from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { displayRotation, fit, rotatedBounds } from "./fit";
 import { upright, type Pose } from "./store";
@@ -7,7 +8,28 @@ import { SoftShadow } from "./surface";
 
 export function useFittedModel(url: string, pose: Pose, unit = 1) {
   const {scene} = useGLTF(url);
-  const instance = useMemo(() => clone(scene), [scene]);
+  const tint = pose.tint;
+  const {instance, materials} = useMemo(() => {
+    const instance = clone(scene);
+    const materials = new Map<MeshStandardMaterial, MeshStandardMaterial>();
+    if (tint && /^#[0-9a-f]{6}$/i.test(tint)) {
+      function tinted(material: unknown) {
+        if (!(material instanceof MeshStandardMaterial)) return material;
+        const existing = materials.get(material);
+        if (existing) return existing;
+        const copy = material.clone();
+        copy.color.multiply(copy.color.clone().set(tint ?? "#ffffff"));
+        materials.set(material, copy);
+        return copy;
+      }
+      instance.traverse(node => {
+        if (!(node instanceof Mesh)) return;
+        node.material = Array.isArray(node.material) ? node.material.map(tinted) : tinted(node.material);
+      });
+    }
+    return {instance, materials};
+  }, [scene, tint]);
+  useEffect(() => () => { for (const material of materials.values()) material.dispose(); }, [materials]);
 
   const {yaw, tilt, size} = pose;
   const bounds = useMemo(() => rotatedBounds(scene, yaw, tilt), [scene, yaw, tilt]);
@@ -29,7 +51,11 @@ export function FittedModel({model, pose}: {model: ReturnType<typeof useFittedMo
   </>;
 }
 
-export default function PlacedModel({url, pose = upright, unit = 1}: {url: string; pose?: Pose; unit?: number}) {
+export default function PlacedModel({url, pose = upright, unit = 1, centered = false}: {
+  url: string; pose?: Pose; unit?: number; centered?: boolean;
+}) {
   const model = useFittedModel(url, pose, unit);
-  return <FittedModel model={model} pose={pose}/>;
+  return <group position-y={centered ? -model.fitted.extent.y / 2 : 0}>
+    <FittedModel model={model} pose={pose}/>
+  </group>;
 }

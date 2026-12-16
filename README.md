@@ -1,50 +1,43 @@
 # Personal Museum
 
-## Lyra · Shelf Studio
+**A little museum for the things we keep.**
 
-当前展柜包含六件展品。鼠标按住单件左右拖动旋转，Shift 加拖动平移，上下起拖可换层。藏品册每页顶部的 Edit details 可就地编辑资料。鼠标悬停在物品上，双指捏合缩放、左右滑动旋转。上下滑动不做调整。展柜可用 ⌘Z 或 Ctrl+Z 撤销，设置中的 Reset Museum 恢复内置陈列并将新增模型留在藏品库。历史记录只在本次访问中有效。
+Built by Winnie and Lyra for the UCLA Tripo AI Hackathon, **Gratitude in Every Dimension**, in the **Tripo API Challenge** track.
 
-从 Winnie 的 `4cf22b7` 建立独立分支 `lyra/shelf-studio`。点 **Curated Space** 或直接访问 `/#curated`，悬停看名称，点击展开便条。左右拖动 ↻ 旋转，上下拖动 ↗ 缩放。双击或点 Read more 阅读藏品册。直接拖动物品可以跨层，目标层满时用设置里的 Move between shelves 交换位置。按 Esc 或点 × 收起便条。
+Personal Museum turns a photograph of a keepsake into a textured 3D object that can sit on a virtual shelf alongside its story. The Curated Space includes seven keepsakes and their original stories and gratitude notes.
 
-在 Node.js 24 或更新版本运行 `node --test tests/*.test.mjs` 验证摆放约束。用不同端口预览会看到独立的本地收藏。
+![Personal Museum experience architecture](docs/architecture.png)
 
-Personal Museum 是 Lyra 和 Winnie 为 Tripo AI Hackathon 开发的个人数字博物馆。用户可以把纪念物的照片生成带贴图的 3D 模型，写下物品背后的故事，再把它摆上自己的木质展示架。感谢语可选。
+## Run the demo
 
-**接手项目请先读 [HANDOFF.md](HANDOFF.md)**，其中包含版本记录、验证情况、代码入口、待办和协作方式。
-
-[GitHub](https://github.com/nancyyly/personal-museum) · [Vercel](https://personal-museum-sepia.vercel.app/) · [产品需求](docs/PRD.md) · [开发路线](docs/ROADMAP.md) · [工程约定](AGENTS.md)
-
-## 本地启动
-
-建议用 Node.js 24 LTS 和 npm。项目也在 Node.js 26.7.0 下通过过构建。解压后在项目根目录运行以下命令。
+Use Node.js 24 LTS or later and npm.
 
 ```sh
 npm ci
-npm run dev -- --port 3107
+npm run build
+npm start -- --hostname 127.0.0.1 --port 3117
 ```
 
-打开 [localhost:3107](http://localhost:3107/)。无需密钥即可浏览展柜、查看蓝色花瓶示例、导入自带贴图的本地 GLB、编辑故事和摆放藏品。蓝色花瓶是程序绘制的预览样例。压缩包附带六件展示模型，不含原始照片。
+Open [Curated Space](http://127.0.0.1:3117/#curated) or start at [My Museum](http://127.0.0.1:3117/). The repository includes the display assets. Browsing and local GLB import work without credentials.
 
-从 **Add an object → Open local GLB → Add a story & collect** 开始，填写名字后点击 **Save to my museum**。只有名字必填。点开藏品可通过 **Adjust Display** 调整朝向，设置中的 **Move between shelves** 可以移动和交换位置。
+- **My Museum** lets you create, rename and open spaces. Choose **Curated Space** for the seven-piece exhibit, or create a space to try the import flow on an empty shelf.
+- **Shelf View** lets you explore the display, move objects and open their notes.
+- **Object Archive** provides a rotatable 3D view, acquired date, story and gratitude note for each keepsake.
+- **Object Studio** imports local GLBs and supports single-photo or multi-angle Tripo generation when configured. Preview the model, adjust its color and orientation, and add its story before saving it to your museum.
 
-**数据仅保存在当前浏览器的 IndexedDB。** 请固定使用同一个浏览器、主机和端口。切换到 127.0.0.1、其他端口或 Vercel 都会看到独立的藏品库。清除站点数据会删除本地收藏，请保留 GLB 原件。
+Collections and edits use browser-local storage. Use the same browser profile, host and port to revisit them. **Settings → Mute sounds** controls the interaction audio. The button click uses Kenney's CC0 Glass 006 from [Interface Sounds](https://kenney.nl/assets/interface-sounds).
 
-## 可选的 Tripo 接入
+## Configure Tripo generation
 
-若只测试收藏和展示，请跳过此节。真实生成会发送照片及可能包含的元数据，消耗账号额度。
+Copy `.env.example` to `.env.local` if needed and set `TRIPO_API_KEY` and `STUDIO_ACCESS_CODE`. Choose a Studio code at least 16 characters long, then restart the app. Enter the Studio code in Object Studio. **Check Tripo connection** reads available credits.
 
-1. 若尚无 .env.local，复制 .env.example 并命名为 .env.local。不要覆盖已有配置。
-2. 在本机填写 TRIPO_API_KEY 和 STUDIO_ACCESS_CODE。后者是自设的访问码，至少 16 位，可用 `openssl rand -hex 24` 生成。Supabase 字段目前留空。
-3. 重启开发服务器。页面只填写 Studio 访问码。**Check Tripo connection** 查询余额，不创建模型。
-4. 经额度持有人同意后，选择一张不超过 4 MiB 的 PNG 或 JPEG，核对当前计费再确认一次。下载 GLB 以备链接过期。提交结果不明确时，先查 Tripo 历史记录，有 Task ID 就用 **Resume task**。
+Upload one front photo for Image to 3D, or add left, back and right views for Multi-view to 3D. Each image may be a PNG or JPEG up to 4 MB. Texture and PBR options are available before confirming generation. The server handles credentials, file uploads and task status. Confirmed generation uses Tripo credits. Download the completed GLB while its signed URL is valid.
 
-Tripo 密钥只在服务器端使用。获得访问码的人可以消耗额度。公开演示建议保留本地导入，关闭付费生成。不要提交 .env.local、访问码、签名下载链接或含敏感内容的日志。
-
-## 检查与构建
+## Verify and continue development
 
 ```sh
 npm run check
-npm start
+node --test tests/*.test.mjs
 ```
 
-`check` 依次执行 ESLint、Next.js 路由类型生成、TypeScript 检查和生产构建。构建通过后可用 `npm start` 在本地运行生产版本。浏览器验收清单见交接文档。
+See [product notes](docs/PRD.md), [roadmap](docs/ROADMAP.md) and [handoff history](HANDOFF.md).

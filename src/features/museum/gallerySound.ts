@@ -84,3 +84,28 @@ export function useGallerySound() {
 
   return {muted, mute, play};
 }
+
+
+export function useButtonSound() {
+  useEffect(() => {
+    const audio = new Audio("/audio/glass_006.ogg");
+    audio.volume = .52;
+
+    function playClick(event: MouseEvent) {
+      if (!(event.target instanceof Element) || savedMute()) return;
+      const button = event.target.closest(
+        'button, a[href], [role="button"], input[type="button"], input[type="submit"]'
+      );
+      if (!button || button.closest(':disabled, [aria-disabled="true"]')) return;
+
+      audio.currentTime = 0;
+      void audio.play().catch(() => {});
+    }
+
+    document.addEventListener("click", playClick, true);
+    return () => {
+      document.removeEventListener("click", playClick, true);
+      audio.pause();
+    };
+  }, []);
+}

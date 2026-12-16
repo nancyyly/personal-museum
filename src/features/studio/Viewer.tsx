@@ -45,29 +45,47 @@ function ViewerCapture({register}: {register: (capture: Capture | null) => void}
   return null;
 }
 
-export default function Viewer({url, pose, locked = false, presentation = "studio", registerCapture}: {
+function FolioFraming() {
+  const get = useThree(state => state.get);
+  const {width, height} = useThree(state => state.size);
+  useLayoutEffect(() => {
+    const {camera, invalidate} = get();
+    camera.zoom = Math.min(1, width / Math.max(1, height) / .92);
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [get, width, height]);
+  return null;
+}
+
+export default function Viewer({url, pose, locked = false, presentation = "studio", registerCapture, onInteractionEnd}: {
   url: string; pose?: Pose; locked?: boolean; presentation?: "studio" | "folio";
   registerCapture?: (capture: Capture | null) => void;
+  onInteractionEnd?: () => void;
 }) {
   const folio = presentation === "folio";
   const elevation = folio ? .87 : .7;
   const distance = folio ? 4.7 : pose ? 5.6 : 4.9;
   const targetHeight = folio ? -.05 : -.12;
   const polar = Math.atan2(distance, elevation - targetHeight);
+  const displayPose = folio && pose && pose.size > 141 ? {...pose, size: 141} : pose;
   return <Canvas key={locked?"display":"orbit"} camera={{position:[0,elevation,distance],fov:36}} frameloop="demand" dpr={[1,1.5]} fallback={<p>Enable WebGL to preview models.</p>}>
     <ambientLight intensity={.75}/>
     <directionalLight position={[4,6,5]} intensity={2}/>
+    {folio && <>
+      <FolioFraming/>
+      <directionalLight position={[-.5,1,6]} intensity={.43}/>
+    </>}
     <Environment resolution={128} frames={1}>
       <Lightformer position={[-4,3,3]} scale={[3,8,1]} intensity={5} target={[0,0,0]}/>
       <Lightformer position={[3,3,-3]} intensity={6} scale={5} target={[0,0,0]}/>
       {folio && <Lightformer position={[.5,1.9,5]} intensity={4.8} scale={[5,5,1]} target={[0,0,0]}/>}
     </Environment>
     <Suspense fallback={null}>
-      <group position={[0,-1,0]}>
-        {url ? <><PlacedModel url={url} pose={pose} unit={1.44}/>{registerCapture && <ViewerCapture register={registerCapture}/>}</> : <><Center top><Resize scale={2}><Vase/></Resize></Center><SoftShadow width={2.3} depth={2} opacity={.3}/></>}
+      <group position={[0,folio ? targetHeight : -1,0]}>
+        {url ? <><PlacedModel url={url} pose={displayPose} unit={1.44} centered={folio}/>{registerCapture && <ViewerCapture register={registerCapture}/>}</> : <><Center top><Resize scale={2}><Vase/></Resize></Center><SoftShadow width={2.3} depth={2} opacity={.3}/></>}
       </group>
     </Suspense>
-    {!locked && <OrbitControls enablePan={false} minDistance={2} maxDistance={10} target={[0,targetHeight,0]} enableZoom={!folio}
+    {!locked && <OrbitControls enablePan={false} minDistance={2} maxDistance={10} target={[0,targetHeight,0]} enableZoom={!folio} onEnd={onInteractionEnd}
       minPolarAngle={folio ? polar : 0} maxPolarAngle={folio ? polar : Math.PI}/>}
   </Canvas>;
 }

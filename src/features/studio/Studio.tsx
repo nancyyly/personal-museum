@@ -8,6 +8,9 @@ import StoryForm from "../museum/StoryForm";
 import type { Exhibit } from "../museum/store";
 import Image from "next/image";
 
+const angles = ["front", "left", "back", "right"] as const;
+type Angle = typeof angles[number];
+
 const Viewer = dynamic(() => import("./Viewer"), { ssr: false });
 
 export class PreviewBoundary extends Component<{children:ReactNode}> {
@@ -24,7 +27,11 @@ export default function Studio({enabled,collect,saving,taskKey}:{enabled:boolean
   const [pose,setPose] = useState(upright);
   const [confirmed,setConfirmed] = useState(false);
   const [writing,setWriting] = useState(false);
-  const [file,setFile] = useState<File>();
+  const [photos, setPhotos] = useState<Partial<Record<Angle, File>>>({});
+  const file = photos.front;
+  const [texture, setTexture] = useState(true);
+  const [pbr, setPbr] = useState(true);
+  const photoCount = Object.values(photos).filter(Boolean).length;
   const [photo,setPhoto] = useState("");
   const [url,setUrl] = useState("");
   const [localModel,setLocalModel] = useState<File>();
@@ -147,7 +154,7 @@ export default function Studio({enabled,collect,saving,taskKey}:{enabled:boolean
       setMessage("Check the studio code. Paste only the value after the equals sign.");
       return;
     }
-    if(!id && !window.confirm("Send this photo to Tripo for one textured H3.5 model (estimated 40 credits)?")) return;
+    if(!id && !window.confirm(`Send ${photoCount} photo(s) to Tripo to generate one 3D model? This uses Tripo credits.`)) return;
     setBusy(true);
     setMessage(id ? "Restoring task…" : "Submitting your photo…");
     let received = false;
@@ -156,7 +163,14 @@ export default function Studio({enabled,collect,saving,taskKey}:{enabled:boolean
       const headers = new Headers({"x-studio-code":code});
       if(id) headers.set("x-resume-id",id);
       else headers.set("x-confirm","generate");
-      const res = await fetch("/api/generation",{method:"POST",body:id ? undefined : file, headers});
+      const body = new FormData();
+      for (const angle of angles) {
+        const image = photos[angle];
+        if (image) body.set(angle, image);
+      }
+      body.set("texture", String(texture));
+      body.set("pbr", String(texture && pbr));
+      const res = await fetch("/api/generation",{method:"POST",body:id ? undefined : body, headers});
       const data = await res.json().catch(()=>null);
       if(!res.ok || !data?.ticket){
         if(!id && (!data?.error || data.uncertain)) setUncertain(true);
@@ -181,31 +195,47 @@ export default function Studio({enabled,collect,saving,taskKey}:{enabled:boolean
     } finally {setBusy(false);}
   }
 
-  return <div className="grid gap-6 pb-10 lg:grid-cols-[2fr_3fr]">
+  return <div className={`grid gap-6 pb-10 lg:grid-cols-[2fr_3fr] ${writing ? "studio-editing" : ""}`}>
     {writing && modelBlob ? <StoryForm saving={saving} cancel={()=>setWriting(false)}
       onSave={details=>collect({...details,id:crypto.randomUUID(),model:modelBlob,photo:localModel?undefined:file},pose)}/> :
     <form onSubmit={submit} className="flex flex-col gap-5 rounded-3xl border border-black/10 bg-[#fffdf7] p-6 sm:p-8">
-      <h2 className="font-serif text-3xl">Source photo</h2>
-      <label className="relative flex min-h-48 flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[#9caa9d] bg-[#f6f6ee] focus-within:ring-2">
-        {photo ? <Image src={photo} alt="Selected object" fill unoptimized className="object-contain p-3"/> :
-          <><span className="text-4xl font-light" aria-hidden>↑</span><strong>Choose a photo</strong><span className="text-sm">PNG or JPG · Up to 4 MB</span></>}
-        <input aria-label="Choose a photo" type="file" accept="image/png,image/jpeg" disabled={busy||!!ticket}
-          className="absolute inset-0 w-full cursor-pointer opacity-0" onChange={async e=>{
-            const selected=e.target.files?.[0];
-            if(!selected) return;
-            e.target.value="";
-            setFile(undefined); setPhoto("");
-            if(!["image/png","image/jpeg"].includes(selected.type)||selected.size>4194304){
-              setMessage("Choose a PNG or JPEG up to 4 MB.");return;
-            }
-            const local=URL.createObjectURL(selected);
-            const img=new window.Image();
-            img.src=local;
-            try {await img.decode();setPhoto(local);setFile(selected);setMessage("");}
-            catch {URL.revokeObjectURL(local);setMessage("Cannot open this image. Try another photo.");}
-          }}/>
-      </label>
-      <p className="text-sm">{ticket ? "Task · "+ticket.split(".")[0] : photo ? "Click the photo to replace it." : "Use a clear photo of one object against a plain background."}</p>
+      <h2 className="font-serif text-3xl">Source photos</h2>
+      <p className="text-sm">Start with a front photo. Add up to three angles of the same object for more complete geometry. PNG or JPG, up to 4 MB each.</p>
+      <div className="grid grid-cols-2 gap-3">
+        {angles.map(angle => <div key={angle} className="min-w-0">
+          <label className="relative flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-[#998574] bg-[#f3ecdf] p-2 text-center focus-within:ring-2 focus-within:ring-[#806850]">
+            {angle === "front" && photo && <Image src={photo} alt="" width={72} height={62} unoptimized className="mb-1 max-h-14 object-contain"/>}
+            <strong className="capitalize">{angle}{angle === "front" ? " *" : ""}</strong>
+            <span className="max-w-full truncate text-xs">{photos[angle]?.name ?? "Choose photo"}</span>
+            <input aria-label={`Choose ${angle} photo`} type="file" accept="image/png,image/jpeg" disabled={busy||!!ticket}
+              className="absolute inset-0 w-full cursor-pointer opacity-0" onChange={event => {
+                const selected = event.target.files?.[0];
+                event.target.value = "";
+                if (!selected) return;
+                if (!["image/png","image/jpeg"].includes(selected.type) || selected.size > 4194304 || !selected.size) {
+                  setMessage("Choose a PNG or JPEG up to 4 MB."); return;
+                }
+                setPhotos(previous => ({...previous, [angle]: selected}));
+                if (angle === "front") setPhoto(URL.createObjectURL(selected));
+                setMessage("");
+              }}/>
+          </label>
+          {photos[angle] && <button type="button" disabled={busy||!!ticket} className="mt-1 text-xs underline"
+            onClick={() => {
+              setPhotos(previous => ({...previous,[angle]:undefined}));
+              if (angle === "front") setPhoto("");
+            }}>Remove {angle} photo</button>}
+        </div>)}
+      </div>
+      <fieldset disabled={busy || !!ticket} className="grid gap-2 rounded-lg border border-[#99857466] p-3 text-sm">
+        <legend className="px-1 font-semibold">Tripo capabilities</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <span className={photoCount <= 1 ? "font-bold" : ""}>Image to 3D</span>
+          <span className={photoCount > 1 ? "font-bold" : ""}>Multi-view to 3D</span>
+        </div>
+        <label><input type="checkbox" checked={texture} onChange={event => setTexture(event.target.checked)}/> Texture generation</label>
+        <label><input type="checkbox" checked={texture && pbr} disabled={!texture} onChange={event => setPbr(event.target.checked)}/> PBR materials</label>
+      </fieldset>
       {!ticket && (enabled ? <input required type="password" name="code" placeholder="Studio access code" aria-label="Studio access code" className="rounded-xl border border-black/20 p-3"/> :
         <p className="text-sm text-[#8e482b]">Preview only. Tripo generation is disabled. Selected photos stay on this device.</p>)}
       {!ticket && enabled && <div>
@@ -232,7 +262,7 @@ export default function Studio({enabled,collect,saving,taskKey}:{enabled:boolean
       {paused && <button type="button" className="primary" onClick={()=>setPaused(false)}>Check again</button>}
       {url && <a href={url} target="_blank" rel="noreferrer" className="primary">Download GLB ↗</a>}
       {(paused||url) && <button type="button" onClick={()=>{
-        sessionStorage.removeItem(taskKey);setLocalModel(undefined);setTicket("");setExisting("");setUrl("");setMessage("");setPaused(false);setPhoto("");setFile(undefined);
+        sessionStorage.removeItem(taskKey);setLocalModel(undefined);setTicket("");setExisting("");setUrl("");setMessage("");setPaused(false);setPhoto("");setPhotos({});
       }}>Clear preview and start over</button>}
     </form>}
     <section>
@@ -250,7 +280,7 @@ export default function Studio({enabled,collect,saving,taskKey}:{enabled:boolean
           : <span>Preview a download without generating again.</span>}
       </div>}
       {modelBlob && !writing && <button className="primary mb-4 w-full" disabled={busy} onClick={()=>{setWriting(true);setPose(upright);setConfirmed(false)}}>Add a story &amp; collect</button>}
-      <div className="relative h-[440px] overflow-hidden rounded-3xl sm:h-[560px]" style={{background:"radial-gradient(ellipse at 50% 35%,#fff7e5,#e4cbae)"}}>
+      <div className="studio-preview relative h-[440px] overflow-hidden rounded-3xl sm:h-[560px]">
       {previewNote ? <p role="status" className="grid h-full place-items-center px-10 text-center">{previewNote}</p> :
         <PreviewBoundary key={preview+view}><Viewer url={preview} locked={writing} pose={writing?pose:undefined}/></PreviewBoundary>}
       {writing ? (!confirmed && <DragAngle pose={pose} change={setPose}/>) : <>
@@ -261,7 +291,17 @@ export default function Studio({enabled,collect,saving,taskKey}:{enabled:boolean
       <p className="pointer-events-none absolute inset-x-0 bottom-6 text-center text-sm">Drag to rotate · Scroll or pinch to zoom</p></>}
       </div>
       {writing && <div className="mt-3 grid gap-3">
-        {!confirmed && <DisplayControls pose={pose} change={setPose}/>}
+        <fieldset className="studio-palette">
+          <legend>Object color</legend>
+          <button type="button" aria-pressed={!pose.tint} onClick={() => setPose(current => ({...current, tint: undefined}))}>Original</button>
+          {([["Rose", "#f3b9bb"], ["Amber", "#efc48c"], ["Sage", "#b7c9a5"], ["Slate", "#aebed7"]] as const).map(([name, color]) =>
+            <button type="button" key={color} className="studio-swatch" style={{backgroundColor: color}}
+              aria-label={name} title={name} aria-pressed={pose.tint === color}
+              onClick={() => setPose(current => ({...current, tint: color}))}/>)}
+          <label className="studio-custom-color">Custom <input aria-label="Custom object color" type="color" value={pose.tint ?? "#ffffff"}
+            onChange={event => setPose({...pose, tint: event.target.value})}/></label>
+        </fieldset>
+        {!confirmed && <DisplayControls pose={pose} change={next => setPose({...next, tint: pose.tint})}/>}
         <button type="button" className="primary" onClick={()=>setConfirmed(!confirmed)}>
           {confirmed?"✓ Display angle set · Edit angle":"Set as display angle"}
         </button>

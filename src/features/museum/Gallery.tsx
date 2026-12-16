@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { PreviewBoundary } from "../studio/Studio";
 import { useGallerySound } from "./gallerySound";
 import type { ShelfControls } from "./ShelfInteraction";
-import { ObjectBook, orderedExhibits } from "./ObjectBook";
+import { orderedExhibits } from "./ObjectBook";
+import { ObjectArchive } from "./ObjectArchive";
 import { ShelfNote } from "./ShelfNote";
 import { upright, type SaveDetails, type Exhibit, type Placement, type Pose } from "./store";
 
@@ -48,7 +49,7 @@ export function Gallery({
   const pending=useRef<Placement|null>(null);
   const lastTap=useRef({id:"",time:0});
   const hoverTimer=useRef(0);
-  const [leaf, setLeaf] = useState("");
+  const [recordId, setRecordId] = useState("");
   const [panel, setPanel] = useState<"settings" | "objects" | null>(null);
   const [clean, setClean] = useState(false);
   const [contact, setContact] = useState(false);
@@ -66,7 +67,6 @@ export function Gallery({
     return note ? [note] : [];
   });
   const active = shown.find(note => note.id === (target||hover));
-  const pose = draft?.pose ?? placements.find(p=>p.objectId===target)?.pose ?? upright;
   function hoverPiece(id:string) {
     window.clearTimeout(hoverTimer.current);
     if(!id) setHover("");
@@ -78,7 +78,7 @@ export function Gallery({
   }
   function selectPiece(id:string){
     const time=performance.now();
-    if(lastTap.current.id===id && time-lastTap.current.time<380) openBook(id);
+    if(lastTap.current.id===id && time-lastTap.current.time<380) openArchive(id);
     else {setTarget(id);play("note");}
     lastTap.current={id,time};
   }
@@ -98,18 +98,18 @@ export function Gallery({
       void commit(placements.map(p=>p.objectId===next.objectId?next:p)).finally(()=>setDraft(null));
     } else setDraft(null);
   }
-  const bookItems = orderedExhibits(notes, bookOrder);
-  const current = bookItems.find(item => item.id === leaf);
+  const archiveItems = orderedExhibits(notes, bookOrder);
+  const current = archiveItems.find(item => item.id === recordId);
 
-  function openBook(id: string) {
+  function openArchive(id: string) {
     setTarget(id);
     setPanel(null);
-    setLeaf(id);
+    setRecordId(id);
     play("note");
   }
 
-  function closeBook() {
-    setLeaf("");
+  function closeArchive() {
+    setRecordId("");
     requestAnimationFrame(() => objectButton.current?.focus({preventScroll:true}));
   }
 
@@ -168,15 +168,14 @@ export function Gallery({
     </div>
 
     {active && !handling && !panel && !layoutEditing && !clean && !current &&
-      <ShelfNote key={active.id} item={active} expanded={!!target} disabled={saving}
-        pose={pose} close={closeNote} read={()=>openBook(active.id)}
-        adjust={value=>previewPose(active.id,value)} finish={finishPose}/>}
+      <ShelfNote key={active.id} item={active} expanded={!!target}
+        close={closeNote} read={()=>openArchive(active.id)}/>}
     <div className="gallery-header" ref={toolbar}>
-      <div className="space-breadcrumb">
-        <a className="space-back" href="#"><span aria-hidden="true">←</span> My Museum</a>
-        <span className="space-divider" aria-hidden="true"/>
-        <h1>{title}</h1>
-      </div>
+      <nav className="gallery-breadcrumb" aria-label="Breadcrumb">
+        <a href="#">My Museum</a>
+        <span aria-hidden="true">/</span>
+        <h1 aria-current="page">{title}</h1>
+      </nav>
       <div className="gallery-header-actions">
         {shown.length > 0 && <button className="gallery-small-button" ref={objectsButton} type="button"
           aria-expanded={panel === "objects"} aria-controls={panel === "objects" ? "gallery-objects" : undefined}
@@ -196,7 +195,7 @@ export function Gallery({
         {rename && <button onClick={rename} disabled={!ready || saving}>Rename museum</button>}
       </section>}
       {panel === "objects" && <section id="gallery-objects" className="gallery-popover" aria-label="Objects on display">
-        {shown.map(note => <button key={note.id} onClick={() => openBook(note.id)}>
+        {shown.map(note => <button key={note.id} onClick={() => openArchive(note.id)}>
           {note.name}<span aria-hidden="true">↗</span>
         </button>)}
       </section>}
@@ -214,19 +213,19 @@ export function Gallery({
       </div> : <>
         {contact && <div role="status" className="sr-only">Shelf boundary reached</div>}
         <div className="gallery-views" role="group" aria-label="Gallery view">
-          <button type="button" aria-pressed={!current} onClick={closeBook}>Shelf view</button>
-          <button type="button" ref={objectButton} aria-pressed={!!current} disabled={!bookItems.length}
-            onClick={() => {if (bookItems.length) openBook(target||bookItems[0].id);}}>
-            Object view
+          <button type="button" aria-pressed={!current} onClick={closeArchive}>Shelf view</button>
+          <button type="button" ref={objectButton} aria-pressed={!!current} disabled={!archiveItems.length}
+            onClick={() => {if (archiveItems.length) openArchive(target||archiveItems[0].id);}}>
+            Object archive
           </button>
         </div>
       </>}
       <button className="gallery-add" onClick={add} disabled={!ready || saving || handling}><span aria-hidden="true">+</span> Add object</button>
     </div>
-    {current && <ObjectBook title={title} items={bookItems} current={current} urls={urls}
-      poseFor={id => placements.find(item => item.objectId === id)?.pose ?? storedPoses?.[id]}
-      saving={saving} close={closeBook} saveDetails={saveDetails} manage={manage} saveOrder={saveBookOrder}
-      select={setLeaf} onPageTurn={() => play("page")}/>}
+    {current && <ObjectArchive title={title} items={archiveItems} current={current} urls={urls}
+      pose={placements.find(item => item.objectId === current.id)?.pose ?? storedPoses?.[current.id]}
+      saving={saving} close={closeArchive} saveDetails={saveDetails} manage={manage} saveOrder={saveBookOrder}
+      select={setRecordId}/>}
     {clean && <button className="gallery-clean-exit" onClick={() => setClean(false)}>Exit clean view</button>}
   </section>;
 }

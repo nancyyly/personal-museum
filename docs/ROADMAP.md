@@ -45,4 +45,14 @@ The original My Museum directory shows one curated shelf for the demo. Gesture c
 
 ### Six-object Curated Space
 
-Keep the My Museum directory and existing book, controls and notes. Check all three spreads and the six models on the presentation device. Add owner-approved stories for the four new pieces, then test adding a seventh GLB, saving, refreshing and undoing a reset. Follow with private cloud persistence and revocable single-object gratitude links.
+The Object View demo uses a fixed book with two GLB records per spread. Buttons and arrow keys switch directly. Dragging a page edge previews the turn and switches on release. Inline edits retain the current spread. The experimental paper curl is kept in the source for a later pass. Check all three spreads and the six models on the presentation device. Add owner-approved stories for the four new pieces, then test adding a seventh GLB, saving, refreshing and undoing a reset. Follow with private cloud persistence and revocable single-object gratitude links.
+
+### Hackathon submission visuals
+
+The gallery uses a serif room title with the original warm wood cabinet and framing. The book pairs a borderless model plate with compact details, then sets Story and Gratitude in reading order. Page actions sit in the footer, and the paper darkens in the inner margins.
+
+The shelf backdrop uses a warm gray-lilac distance, amber light across the foreground, and shadows on the same floor plane as the cabinet feet. The cabinet and objects continue to render live.
+
+### Object archive prototype
+
+The archive uses overlapping exhibit cards. The selected card contains the live GLB and the full exhibit text. A white index stays visible to the right on desktop and stacks below the cards on narrow displays. Drag a grip or press Up or Down on it to reorder the objects. Object order and edits use the collection's existing storage.

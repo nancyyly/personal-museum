@@ -4,12 +4,14 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Studio, { PreviewBoundary } from "../studio/Studio";
 import { DisplayControls, DragAngle } from "./Display";
-import { move, remove, poseFor, updatePose, type Placement, type Pose, initial, place, storage, type Exhibit, type Museum as Collection } from "./store";
+import { move, remove, poseFor, updatePose, type Placement, type Pose, place, storage, type Exhibit, type Museum as Collection } from "./store";
 import StoryForm from "./StoryForm";
 import { Gallery } from "./Gallery";
-import { expandCurated, curatedCollection, emptyCollection, refreshCuratedDetails, spaceKey, type SpaceId } from "./demo";
+import { useButtonSound } from "./gallerySound";
+import { expandCurated, curatedCollection, emptyCollection, spaceKey, type SpaceId } from "./demo";
 import { rowOf } from "./shelfPlacement";
 import { SpacePicker } from "./SpacePicker";
+import { readSpaces } from "./spaceDirectory";
 
 const Viewer = dynamic(()=>import("../studio/Viewer"),{ssr:false});
 type Tab = "Shelf" | "Object Library" | "Add an object";
@@ -21,16 +23,18 @@ function subscribeToSpace(change: () => void) {
 
 function selectedSpace() {
   const hash = window.location.hash.slice(1);
-  return hash === "curated" ? hash : null;
+  return readSpaces().find(space => space.id === hash)?.id ?? null;
 }
 
 export default function Museum({enabled}:{enabled:boolean}) {
+  useButtonSound();
   const space = useSyncExternalStore(subscribeToSpace, selectedSpace, () => null);
   return space ? <Space key={space} id={space} enabled={enabled}/> : <SpacePicker/>;
 }
 
 function Space({id, enabled}: {id: SpaceId; enabled: boolean}) {
-  const seed = id === "curated" ? curatedCollection : id === "empty" ? emptyCollection : initial;
+  const seed = id === "curated" ? curatedCollection : emptyCollection;
+  const title = readSpaces().find(space => space.id === id)?.title ?? seed.title;
   const key = spaceKey(id);
   const taskKey = id === "previous" ? "museum.task" : `museum.task.${id}`;
   const [museum,setMuseum] = useState(seed);
@@ -70,9 +74,12 @@ function Space({id, enabled}: {id: SpaceId; enabled: boolean}) {
     let mounted=true;
     active.current=true;
     window.scrollTo({top:0});
-    storage(key, undefined, seed).then(value=>{
+    storage(key, undefined, seed).then(async value=>{
       if(!mounted) return;
-      display(id === "curated" ? refreshCuratedDetails(expandCurated(value)) : value);
+      const updated = id === "curated" ? expandCurated(value) : value;
+      if (updated !== value) await storage(key, updated);
+      if(!mounted) return;
+      display(updated);
       setReady(true);
     }).catch(()=>{
       if(mounted) setError("Cannot access browser storage. Allow site data and reload.");
@@ -141,7 +148,7 @@ function Space({id, enabled}: {id: SpaceId; enabled: boolean}) {
     setSource(null);
   }
   function collect(obj:Exhibit,pose:Pose){
-    const next=place({...museum,items:[...museum.items,{...obj,collectedAt:obj.collectedAt ?? new Date().toISOString()}]},obj.id,pose,id === "empty" ? 5 : 0);
+    const next=place({...museum,items:[...museum.items,{...obj,collectedAt:obj.collectedAt ?? new Date().toISOString()}]},obj.id,pose,id === "curated" ? 0 : 5);
     return save(next,()=>{
       sessionStorage.removeItem(taskKey);
       navigate("Shelf");
@@ -150,18 +157,15 @@ function Space({id, enabled}: {id: SpaceId; enabled: boolean}) {
 
   return <>
     {tab !== "Shelf" && <header className="museum-header space-header">
-      <div className="space-breadcrumb">
-        <a className="space-back" href="#"><span aria-hidden="true">←</span> My Museum</a>
-        <span className="space-divider" aria-hidden="true"/>
-        <h1><button onClick={() => navigate("Shelf")} disabled={saving}>{museum.title}</button></h1>
-      </div>
+      <nav className="gallery-breadcrumb" aria-label="Breadcrumb">
+        <a href="#">My Museum</a><span aria-hidden="true">/</span>
+        <h1><button onClick={() => navigate("Shelf")} disabled={saving}>{title}</button></h1>
+      </nav>
       <nav aria-label="Space">
-        {(["Object Library", "Add an object"] as const).map(t =>
-          <button key={t} disabled={!ready || saving} onClick={() => navigate(t)}
-            aria-current={tab === t ? "page" : undefined}>
-            {t === "Add an object" ? "+ Add an object" : t}
-          </button>
-        )}
+        <button disabled={!ready || saving} onClick={() => navigate("Object Library")}
+          aria-current={tab === "Object Library" ? "page" : undefined}>Object Library</button>
+        {tab === "Object Library" && <button disabled={!ready || saving}
+          onClick={() => navigate("Add an object")}>+ Add an object</button>}
       </nav>
     </header>}
     {notice && <button className="fixed top-20 left-1/2 z-20 -translate-x-1/2 rounded-xl bg-white p-3" onClick={()=>setNotice("")}>{notice} ×</button>}
@@ -172,7 +176,7 @@ function Space({id, enabled}: {id: SpaceId; enabled: boolean}) {
         setNotice("No room left. Unplaced items are in Object Library.");
         void save(ids.reduce((value,id)=>remove(value,id),museum),undefined,false);
       }}
-      title={museum.title} ready={ready} saving={saving}
+      title={title} ready={ready} saving={saving}
       notes={museum.items} placements={layout ?? museum.placements}
       urls={urls}
       bookOrder={museum.bookOrder}
@@ -184,10 +188,6 @@ function Space({id, enabled}: {id: SpaceId; enabled: boolean}) {
       manage={objectId => navigate("Object Library", objectId)}
       library={() => navigate("Object Library")}
       add={() => navigate("Add an object")}
-      rename={id === "previous" ? () => {
-        const title = prompt("Museum name", museum.title)?.trim();
-        if (title) save({...museum, title: title.slice(0, 80)});
-      } : undefined}
       editLayout={() => {select(""); setDraft(null); setLayout(museum.placements);}}
       layoutEditing={!!layout}
       saveLayout={() => layout && save({...museum, placements: layout}, () => {setLayout(null); setSource(null);})}
